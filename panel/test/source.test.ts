@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sourceLink } from '../lib/source.ts';
+import { shortSource, sourceLink } from '../lib/source.ts';
+
+test('where there is no room, the folders go and the file and line stay', () => {
+  assert.equal(shortSource('src/orders/list.rs:42'), 'src/orders/list.rs:42');
+  assert.equal(shortSource('src/domains/bulk/long_folder_name/repository.rs:63'), '…/bulk/long_folder_name/repository.rs:63');
+  assert.equal(shortSource(`src/${'x'.repeat(60)}.rs:7`), `…/${'x'.repeat(60)}.rs:7`);
+  assert.equal(shortSource('main.go:7', 4), 'main.go:7');
+});
 
 const AT = 'https://example.com/app/blob/{version}/{file}#L{line}';
 

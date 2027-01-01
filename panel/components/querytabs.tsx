@@ -12,6 +12,7 @@ import {
   idleSql, jobCountSql, jobRows, jobRunsSql, jobsSql, queriesSql, queryTotalsSql, readJobRun, readQueryRow, readRequest, readRoute, readTotals,
   requestCountSql, requestsSql, routesSql, shortSql, sideSql, TIMES, timesWhere, type Ask, type JobRow, type QueryRow, type RouteRow, type RunRow, type Side,
 } from '@/lib/queries.ts';
+import { shortSource } from '@/lib/source.ts';
 import { fillPoints, periods, pointsSql } from '@/lib/sql.ts';
 import type { Rule } from '@/lib/table.ts';
 import type { Span } from '@/lib/time.ts';
@@ -80,14 +81,14 @@ export function QueriesTab(props: TabProps) {
   const cols: Col<QueryRow>[] = [
     {
       id: 'query', title: t('Query'), kind: 'text', main: true, plain: true,
-      cell: (q) => <View className="min-w-0 shrink gap-0.5 py-1.5"><Text size="sm" weight="medium" numberOfLines={1}>{nameOfQuery(q)}</Text><Text size="sm" muted numberOfLines={1}>{[q.source ?? t('Without a source'), q.calls ? '' : t('only in turns without work')].filter(Boolean).join(', ')}</Text></View>,
+      cell: (q) => <View className="min-w-0 shrink gap-0.5 py-1.5"><Text size="sm" weight="medium" numberOfLines={1}>{nameOfQuery(q)}</Text><Text size="sm" muted numberOfLines={1}>{[q.source ? shortSource(q.source) : t('Without a source'), q.calls ? '' : t('only in turns without work')].filter(Boolean).join(', ')}</Text></View>,
     },
-    { id: 'calls', title: t('Calls'), kind: 'number', width: 100, right: true, value: (q) => q.calls },
-    { id: 'total', title: t('In all'), kind: 'number', width: 110, right: true, cell: (q) => ms(of(q, q.total)) },
+    { id: 'calls', title: t('Calls'), kind: 'number', width: 80, right: true, value: (q) => q.calls },
+    { id: 'total', title: t('In all'), kind: 'number', width: 100, right: true, cell: (q) => ms(of(q, q.total)) },
     { id: 'p95', title: t('95% within'), kind: 'number', width: 120, right: true, cell: (q) => ms(of(q, q.p95)) },
-    { id: 'longest', title: t('Longest'), kind: 'number', width: 110, right: true, cell: (q) => ms(of(q, q.longest)) },
-    { id: 'each', title: t('In one request'), kind: 'number', width: 140, right: true, cell: (q) => <Text size="sm" muted={!q.calls} weight={q.each >= 5 ? 'semibold' : 'normal'} className="tabular-nums">{q.calls ? show(Math.round(q.each * 10) / 10) : '–'}</Text> },
-    { id: 'failed', title: t('Failed'), kind: 'number', width: 110, right: true, cell: (q) => bad(q.failed) },
+    { id: 'longest', title: t('Longest'), kind: 'number', width: 100, right: true, cell: (q) => ms(of(q, q.longest)) },
+    { id: 'each', title: t('In one request'), kind: 'number', width: 120, right: true, cell: (q) => <Text size="sm" muted={!q.calls} weight={q.each >= 5 ? 'semibold' : 'normal'} className="tabular-nums">{q.calls ? show(Math.round(q.each * 10) / 10) : '–'}</Text> },
+    { id: 'failed', title: t('Failed'), kind: 'number', width: 100, right: true, cell: (q) => bad(q.failed) },
     { id: 'last', title: t('Last seen'), kind: 'date', width: 130, off: true, cell: (q) => <Ago at={q.last} /> },
     { id: 'table', title: t('Table'), kind: 'text', width: 160, off: true, plain: true, value: (q) => q.table },
     { id: 'version', title: t('Version'), kind: 'text', width: 120, off: true, plain: true, value: (q) => q.version },
@@ -138,7 +139,7 @@ function RunsTable({ name, event, title, list, count, rows, state, filtered, sin
   const jobs = name === 'job-runs';
   const cols: Col<RunRow>[] = [
     { id: 'at', title: t('When'), kind: 'date', width: 120, main: true, cell: (r) => <Text size="sm" muted className="tabular-nums" numberOfLines={1}>{clock(r.at, true)}</Text> },
-    { id: 'title', title, kind: 'text', plain: true, cell: (r) => <Text size="sm" weight="medium" numberOfLines={1}>{r.title}</Text> },
+    { id: 'title', title, kind: 'text', plain: true, cell: (r) => <Text size="sm" weight="medium" numberOfLines={2}>{r.title}</Text> },
     { id: 'store', title: t('Store'), kind: 'text', width: 120, plain: true, value: (r) => r.store },
     { id: 'end', title: t('Outcome'), kind: 'text', width: 120, plain: true, cell: endOf },
     ...(jobs ? [{ id: 'wait', title: t('Waited'), kind: 'number' as const, width: 90, right: true, plain: true, cell: (r: RunRow) => ms(r.wait) }] : []),
@@ -170,7 +171,7 @@ export function RequestsTab(props: TabProps) {
   const rows = useMemo(() => list.data?.rows.map(readRequest), [list.data]);
   const pick = (r: RouteRow) => only('route', r.route);
   const cols: Col<RouteRow>[] = [
-    { id: 'route', title: t('Route'), kind: 'text', main: true, value: (r) => r.id, cell: (r) => <Text size="sm" weight="medium" numberOfLines={1}>{r.id}</Text> },
+    { id: 'route', title: t('Route'), kind: 'text', main: true, value: (r) => r.id, cell: (r) => <Text size="sm" weight="medium" numberOfLines={2}>{r.id}</Text> },
     { id: 'calls', title: t('Requests'), kind: 'number', width: 110, right: true, value: (r) => r.calls },
     { id: 'total', title: t('In all'), kind: 'number', width: 110, right: true, value: (r) => r.total, cell: (r) => ms(r.total) },
     { id: 'p95', title: t('95% within'), kind: 'number', width: 120, right: true, value: (r) => r.p95, cell: (r) => ms(r.p95) },
@@ -207,13 +208,13 @@ export function JobsTab(props: TabProps) {
   const pick = (j: JobRow) => only('job', j.id);
   const cols: Col<JobRow>[] = [
     { id: 'job', title: t('Background job'), kind: 'text', main: true, value: (j) => j.id, cell: (j) => <View className="min-w-0 shrink gap-0.5 py-1.5"><Text size="sm" weight="medium" numberOfLines={1}>{j.id}</Text><Text size="sm" muted numberOfLines={1}>{j.kind === 'periodic' ? t('Runs by the clock') : t('From a queue')}</Text></View> },
-    { id: 'runs', title: t('Turns'), kind: 'number', width: 100, right: true, value: (j) => j.runs },
-    { id: 'idle', title: t('Without work'), kind: 'number', width: 130, right: true, value: (j) => j.idle },
-    { id: 'total', title: t('In all'), kind: 'number', width: 110, right: true, value: (j) => j.total, cell: (j) => ms(j.total) },
+    { id: 'runs', title: t('Turns'), kind: 'number', width: 110, right: true, value: (j) => j.runs },
+    { id: 'idle', title: t('Without work'), kind: 'number', width: 100, right: true, value: (j) => j.idle },
+    { id: 'total', title: t('In all'), kind: 'number', width: 100, right: true, value: (j) => j.total, cell: (j) => ms(j.total) },
     { id: 'p95', title: t('95% within'), kind: 'number', width: 120, right: true, value: (j) => j.p95, cell: (j) => ms(j.p95) },
     { id: 'queries', title: t('Queries in each'), kind: 'number', width: 150, right: true, value: (j) => j.queries, cell: (j) => (j.queries === null ? <Text size="sm" muted>–</Text> : <Text size="sm" className="tabular-nums">{show(Math.round(j.queries * 10) / 10)}</Text>) },
     { id: 'failed', title: t('Failed'), kind: 'number', width: 100, right: true, value: (j) => j.failed, cell: (j) => bad(j.failed) },
-    { id: 'last', title: t('Last seen'), kind: 'date', width: 130, value: (j) => j.last, cell: (j) => <Ago at={j.last} /> },
+    { id: 'last', title: t('Last seen'), kind: 'date', width: 130, off: true, value: (j) => j.last, cell: (j) => <Ago at={j.last} /> },
   ];
   return (
     <View className="gap-4">

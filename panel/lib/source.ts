@@ -14,3 +14,11 @@ export function sourceLink(template: string | null, source: string | null, versi
   if (template.includes('{version}') && !(version && VERSION.test(version) && version !== '..')) return null;
   return template.replaceAll('{version}', version ?? '').replaceAll('{file}', place[1]!).replaceAll('{line}', place[2]!);
 }
+
+/** A source for a narrow place. The file and the line are what somebody needs, so the folders go first. */
+export function shortSource(source: string, most = 42): string {
+  const parts = source.split('/');
+  if (source.length <= most || parts.length < 2) return source;
+  while (parts.length > 1 && parts.join('/').length + 2 > most) parts.shift();
+  return `…/${parts.join('/')}`;
+}
