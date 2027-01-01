@@ -15,6 +15,7 @@ import { makeServer, textOf, tokenIn } from '../server.mjs';
 const PROGRAM = process.env.BLOODSTAT_PROGRAM ?? 'bloodstat';
 const MISSING = spawnSync(PROGRAM, ['--version']).status === 0 ? false : 'Bloodstat is not here. Say where it is in BLOODSTAT_PROGRAM.';
 const SECRET = 'a-secret-that-is-only-for-this-test';
+const MAKER = 'a-secret-that-can-only-make-tenants';
 const MAIN_KEY = 'key_of_the_main_one';
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -44,16 +45,18 @@ test('the token in what SDKs send', async () => {
 test('a server needs a good secret', () => {
   assert.throws(() => makeServer({ fleet: {}, secret: '' }), /TENANTS_KEY/);
   assert.throws(() => makeServer({ fleet: {}, secret: 'short' }), /TENANTS_KEY/);
+  assert.throws(() => makeServer({ fleet: {}, secret: SECRET, maker: 'short' }), /TENANTS_MAKE_KEY/);
+  assert.throws(() => makeServer({ fleet: {}, secret: SECRET, maker: SECRET }), /TENANTS_MAKE_KEY/);
 });
 
 describe('with the real Bloodstat', { skip: MISSING }, () => {
   let dir, fleet, server, home;
   const log = [];
 
-  const open = async (more = {}) => {
+  const open = async (more = {}, only = false) => {
     fleet = new Fleet({ dir, program: PROGRAM, env: { ...process.env, BLOODSTAT_KEY: MAIN_KEY, TZ: 'UTC' }, log: (line) => log.push(line), ...more });
     await fleet.open();
-    server = makeServer({ fleet, secret: SECRET });
+    server = makeServer({ fleet, secret: SECRET, maker: MAKER, ...(only && { maker: undefined }) });
     await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
     home = `http://127.0.0.1:${server.address().port}`;
   };
@@ -134,6 +137,39 @@ describe('with the real Bloodstat', { skip: MISSING }, () => {
     assert.equal(fleet.get('x'), undefined);
     // And the secret opens nobody's data.
     assert.equal((await call('GET', '/api/projects/1/', { key: SECRET })).status, 401);
+  });
+
+  test('a key that can only make tenants', async () => {
+    const maker = (method, where = '', json = undefined, headers = {}) => call(method, `/v1/tenants${where}`, { key: MAKER, json, headers });
+    const made = await maker('POST', '', { id: 'by:maker', name: 'Made' });
+    assert.equal(made.status, 201);
+    assert.deepEqual(Object.keys(made.json), ['id', 'name', 'api_token', 'created_at', 'updated_at']);
+    assert.deepEqual((await admin('GET', '/by:maker')).json, made.json);
+    const again = await maker('POST', '', { id: 'by:maker', name: 'Made again' });
+    assert.equal(again.status, 200);
+    assert.equal(again.json.api_token, made.json.api_token);
+    assert.equal(again.json.name, 'Made again');
+    assert.equal((await maker('POST', '', { id: 'by:maker', name: 'No' }, { 'if-none-match': '*' })).status, 412);
+    assert.equal((await maker('POST', '', { id: '', name: 'No' })).status, 400);
+    for (const [method, where, json] of [['GET', ''], ['GET', '/by:maker'], ['GET', '/by:maker/key'], ['GET', '/nobody'], ['PATCH', '/by:maker', { name: 'No' }],
+      ['DELETE', '/by:maker'], ['DELETE', '/by:maker?erase=true'], ['POST', '/by:maker', { id: 'x', name: 'x' }], ['PUT', '', { id: 'x', name: 'x' }]]) {
+      const r = await maker(method, where, json);
+      assert.equal(r.status, 403, `${method} ${where}`);
+      assert.equal(r.json.code, 'permission_denied');
+    }
+    // It opens nobody's Bloodstat: not as the admin, not as a key, and not at the login.
+    assert.equal((await call('POST', '/v1/open', { key: MAKER, json: { id: 'by:maker' } })).status, 401);
+    assert.equal((await call('GET', '/api/projects/1/', { key: MAKER })).status, 401);
+    const login = await call('POST', '/login?next=/panel', { body: new URLSearchParams({ key: MAKER }) });
+    assert.equal(login.headers.getSetCookie().length, 0);
+    assert.equal((await admin('GET', '/by:maker')).json.name, 'Made again');
+    // Without one, nobody has it.
+    await close();
+    await open({}, true);
+    assert.equal((await maker('POST', '', { id: 'x', name: 'x' })).status, 401);
+    assert.equal((await call('POST', '/v1/tenants', { json: { id: 'x', name: 'x' } })).status, 401);
+    await close();
+    await open();
   });
 
   test('what is wrong with a request', async () => {
