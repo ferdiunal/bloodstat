@@ -10,7 +10,7 @@ import { pageOf } from '@/lib/pages.ts';
 import { useOwnTable, useParams, useTable, withoutRules } from '@/lib/params.ts';
 import {
   idleSql, jobCountSql, jobRows, jobRunsSql, jobsSql, queriesSql, queryTotalsSql, readJobRun, readQueryRow, readRequest, readRoute, readTotals,
-  requestCountSql, requestsSql, routesSql, sideSql, TIMES, timesWhere, type Ask, type JobRow, type QueryRow, type RouteRow, type RunRow, type Side,
+  requestCountSql, requestsSql, routesSql, shortSql, sideSql, TIMES, timesWhere, type Ask, type JobRow, type QueryRow, type RouteRow, type RunRow, type Side,
 } from '@/lib/queries.ts';
 import { fillPoints, periods, pointsSql } from '@/lib/sql.ts';
 import type { Rule } from '@/lib/table.ts';
@@ -62,8 +62,7 @@ export function QueriesTab(props: TabProps) {
   const list = useSql(queriesSql(ask));
   const sums = useSql(queryTotalsSql(ask));
   const points = useSql(pointsSql(span, TIMES, timesWhere(ask)));
-  const inJobs = sideSql('jobs', rules, any, time, span.zone);
-  const cut = useSql(`SELECT count() FROM events WHERE event = 'background job' AND toString(properties.detail) = 'false' AND ${time}${inJobs ? ` AND ${inJobs}` : ''}`);
+  const cut = useSql(shortSql(rules, any, time, span.zone));
   const rows = useMemo(() => list.data?.rows.map(readQueryRow), [list.data]);
   const all = useMemo(() => (sums.data ? readTotals(sums.data.rows[0]) : null), [sums.data]);
   const times = useMemo(() => Array.from({ length: span.points }, (_, i) => span.start + i * span.step), [span]);
@@ -76,22 +75,24 @@ export function QueriesTab(props: TabProps) {
   const took = (n: number | undefined) => (all?.calls ? millis(n ?? 0) : '–');
   const quiet = look === 'time' && !!all?.calls && fillPoints(span, points.data?.rows ?? [], 4).includes(0);
   const go = (q: QueryRow) => router.push(pageOf('/query', q.id, { since }) as never);
+  // What only a sample showed has no numbers.
+  const of = (q: QueryRow, n: number) => (q.calls ? n : null);
   const cols: Col<QueryRow>[] = [
     {
       id: 'query', title: t('Query'), kind: 'text', main: true, plain: true,
-      cell: (q) => <View className="min-w-0 shrink gap-0.5 py-1.5"><Text size="sm" weight="medium" numberOfLines={1}>{nameOfQuery(q)}</Text><Text size="sm" muted numberOfLines={1}>{q.source ?? t('Without a source')}</Text></View>,
+      cell: (q) => <View className="min-w-0 shrink gap-0.5 py-1.5"><Text size="sm" weight="medium" numberOfLines={1}>{nameOfQuery(q)}</Text><Text size="sm" muted numberOfLines={1}>{[q.source ?? t('Without a source'), q.calls ? '' : t('only in turns without work')].filter(Boolean).join(', ')}</Text></View>,
     },
     { id: 'calls', title: t('Calls'), kind: 'number', width: 100, right: true, value: (q) => q.calls },
-    { id: 'total', title: t('In all'), kind: 'number', width: 110, right: true, cell: (q) => ms(q.total) },
-    { id: 'p95', title: t('95% within'), kind: 'number', width: 120, right: true, cell: (q) => ms(q.p95) },
-    { id: 'longest', title: t('Longest'), kind: 'number', width: 110, right: true, cell: (q) => ms(q.longest) },
-    { id: 'each', title: t('In one request'), kind: 'number', width: 140, right: true, cell: (q) => <Text size="sm" weight={q.each >= 5 ? 'semibold' : 'normal'} className="tabular-nums">{show(Math.round(q.each * 10) / 10)}</Text> },
+    { id: 'total', title: t('In all'), kind: 'number', width: 110, right: true, cell: (q) => ms(of(q, q.total)) },
+    { id: 'p95', title: t('95% within'), kind: 'number', width: 120, right: true, cell: (q) => ms(of(q, q.p95)) },
+    { id: 'longest', title: t('Longest'), kind: 'number', width: 110, right: true, cell: (q) => ms(of(q, q.longest)) },
+    { id: 'each', title: t('In one request'), kind: 'number', width: 140, right: true, cell: (q) => <Text size="sm" muted={!q.calls} weight={q.each >= 5 ? 'semibold' : 'normal'} className="tabular-nums">{q.calls ? show(Math.round(q.each * 10) / 10) : '–'}</Text> },
     { id: 'failed', title: t('Failed'), kind: 'number', width: 110, right: true, cell: (q) => bad(q.failed) },
     { id: 'last', title: t('Last seen'), kind: 'date', width: 130, off: true, cell: (q) => <Ago at={q.last} /> },
     { id: 'table', title: t('Table'), kind: 'text', width: 160, off: true, plain: true, value: (q) => q.table },
     { id: 'version', title: t('Version'), kind: 'text', width: 120, off: true, plain: true, value: (q) => q.version },
   ];
-  const short95 = (q: QueryRow) => t('{calls}, 95% within {ms}', { calls: counted(q.calls, m('{n} call'), m('{n} calls')), ms: millis(q.p95) });
+  const short95 = (q: QueryRow) => (!q.calls ? t('Only in turns without work, which count nowhere') : t('{calls}, 95% within {ms}', { calls: counted(q.calls, m('{n} call'), m('{n} calls')), ms: millis(q.p95) }));
   return (
     <View className="gap-4">
       <Section>
@@ -132,18 +133,18 @@ function RunsTable({ name, event, title, list, count, rows, state, filtered, sin
   const go = (r: RunRow) => router.push(pageOf('/request', r.trace, { since }) as never);
   const endOf = (r: RunRow): ReactNode => {
     const said = r.status !== null ? String(r.status) : r.sampled ? t('Nothing to do') : r.outcome === 'retried' && !r.failed ? t('Put off') : t(OUTCOMES[r.outcome ?? ''] ?? m('Worked'));
-    return <StatusBadge tone={r.failed ? 'bad' : r.sampled || r.outcome === 'cancelled' ? 'plain' : 'good'}>{r.failed && r.why ? r.why : said}</StatusBadge>;
+    return <StatusBadge tone={r.failed ? 'bad' : r.sampled || (r.outcome !== null && r.outcome !== 'succeeded') ? 'plain' : 'good'}>{r.failed && r.why ? r.why : said}</StatusBadge>;
   };
   const jobs = name === 'job-runs';
   const cols: Col<RunRow>[] = [
-    { id: 'at', title: t('When'), kind: 'date', width: 130, main: true, cell: (r) => <Text size="sm" muted className="tabular-nums" numberOfLines={1}>{clock(r.at, true)}</Text> },
+    { id: 'at', title: t('When'), kind: 'date', width: 120, main: true, cell: (r) => <Text size="sm" muted className="tabular-nums" numberOfLines={1}>{clock(r.at, true)}</Text> },
     { id: 'title', title, kind: 'text', plain: true, cell: (r) => <Text size="sm" weight="medium" numberOfLines={1}>{r.title}</Text> },
     { id: 'store', title: t('Store'), kind: 'text', width: 120, plain: true, value: (r) => r.store },
-    { id: 'end', title: t('Outcome'), kind: 'text', width: 140, plain: true, cell: endOf },
+    { id: 'end', title: t('Outcome'), kind: 'text', width: 120, plain: true, cell: endOf },
     ...(jobs ? [{ id: 'wait', title: t('Waited'), kind: 'number' as const, width: 90, right: true, plain: true, cell: (r: RunRow) => ms(r.wait) }] : []),
     { id: 'ms', title: t('Took'), kind: 'number', width: 90, right: true, cell: (r) => ms(r.ms) },
     { id: 'queries', title: t('Queries'), kind: 'number', width: 100, right: true, value: (r) => r.queries },
-    { id: 'db', title: t('In the database'), kind: 'number', width: 130, right: true, cell: (r) => ms(r.db) },
+    { id: 'db', title: t('In the database'), kind: 'number', width: 120, right: true, cell: (r) => ms(r.db) },
   ];
   return (
     <DataTable<RunRow>
@@ -153,7 +154,7 @@ function RunsTable({ name, event, title, list, count, rows, state, filtered, sin
   );
 }
 
-const OUTCOMES: Record<string, string> = { succeeded: m('Worked'), failed: m('Failed'), retried: m('Tried again'), cancelled: m('Stopped') };
+const OUTCOMES: Record<string, string> = { succeeded: m('Worked'), failed: m('Gave up'), retried: m('Tried again'), cancelled: m('Stopped') };
 
 export function RequestsTab(props: TabProps) {
   const { since, only } = props;

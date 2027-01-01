@@ -44,7 +44,7 @@ The page **Queries** shows four events that your server sends with any library o
 
 All of them have `trace_id`, which a request and the jobs that come of it share, `run_id`, which is another one for each of those, and `version`, `store` and `tenant_id` if you have them. `redis command` with `operation` and `namespace` is shown in a request too.
 
-`SOURCE_URL` makes links of the sources, such as `https://github.com/you/app/blob/{version}/{file}#L{line}`. Only somebody who has signed in gets to see it.
+`SOURCE_URL` makes links of the sources, such as `https://github.com/you/app/blob/{version}/{file}#L{line}`. Everybody who can sign in to the panel gets to see that address, with [several tenants](../tenants/README.md) those of each of them, and nobody else.
 
 ## Language
 

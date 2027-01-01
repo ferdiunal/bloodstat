@@ -1,7 +1,7 @@
 // What the page "Queries" asks. A server can send an event for every request, every background job and every question that
 // it asked its database in them. Which events and properties those are stands in ../README.md.
 import { m } from './i18n.ts';
-import { isWhole, type Field, type Rule, type Sort } from './table.ts';
+import { isWhole, type Field, type Op, type Rule, type Sort } from './table.ts';
 import { EVENTS, quote, ruleSql, rulesSql, type Where } from './where.ts';
 
 /** The three lists of the page. */
@@ -26,7 +26,7 @@ const NAMED = 'properties.summary IS NOT NULL';
 
 // What only a question to the database has, what only a request or a job has, and what each of them has for itself.
 const OF_QUERY = ['table', 'source', 'summary', 'operation', 'sql_outcome', 'duration_ms'];
-const OF_RUN = ['run_ms', 'status', 'outcome'];
+const OF_RUN = ['run_ms', 'status', 'outcome', 'failed'];
 const OF_BOTH = ['store', 'tenant_id'];
 
 const NAMES: { id: string; title: string; kind: Field['kind']; options?: Field['options']; first?: Field['first'] }[] = [
@@ -41,7 +41,8 @@ const NAMES: { id: string; title: string; kind: Field['kind']; options?: Field['
   { id: 'duration_ms', title: m('Time of the query in ms'), kind: 'number' },
   { id: 'run_ms', title: m('Time of the request or job in ms'), kind: 'number' },
   { id: 'sql_outcome', title: m('Outcome of the query'), kind: 'choice', options: [{ id: 'success', label: m('Worked') }, { id: 'error', label: m('Failed') }] },
-  { id: 'outcome', title: m('Outcome of the job'), kind: 'choice', options: [{ id: 'succeeded', label: m('Worked') }, { id: 'failed', label: m('Failed') }, { id: 'retried', label: m('Tried again') }, { id: 'cancelled', label: m('Stopped') }] },
+  { id: 'failed', title: m('The request or job failed'), kind: 'yes' },
+  { id: 'outcome', title: m('Outcome of the job'), kind: 'choice', options: [{ id: 'succeeded', label: m('Worked') }, { id: 'failed', label: m('Gave up') }, { id: 'retried', label: m('Tried again') }, { id: 'cancelled', label: m('Stopped') }] },
   { id: 'status', title: m('Status of the answer'), kind: 'number' },
   { id: 'version', title: m('Version'), kind: 'text' },
   { id: 'method', title: m('Method'), kind: 'text' },
@@ -55,33 +56,41 @@ export const queryFields = (t: (text: string) => string): Field[] =>
 
 const kindOf = (id: string): Field['kind'] => NAMES.find((f) => f.id === id)?.kind ?? 'text';
 
-const NOT = ['notin', 'isnt', 'hasnt', 'empty'];
+/** What each filter that looks for nothing is the opposite of. */
+const OPPOSITE: Partial<Record<Op, Op>> = { notin: 'in', isnt: 'is', hasnt: 'has', empty: 'full' };
+
+/** A turn of a job says itself whether it failed, and a request with its status. */
+const FAILED = "(coalesce(toString(properties.failed), '') = 'true' OR coalesce(toFloat(properties.status), 0) >= 500)";
+const failedSql = (r: Rule): string => ((r.op === 'is') === (r.values[0] === 'true') ? FAILED : `NOT ${FAILED}`);
 
 /** The filters as a condition on the events of one list. A filter on something that only other events have asks for what
  *  belongs to them: `table = orders` shows the requests that asked that table. Filters on a question that all have to fit
- *  have to fit the same one. Empty without filters. */
+ *  have to fit the same one. If they only say what it may not be, none of the questions may be that: every request also
+ *  says BEGIN, which is not about `orders` either. Empty without filters. */
 export function sideSql(side: Side, rules: Rule[], any: boolean, time: string, zone: string): string {
   const where: Where = { own: EVENTS, zone, kindOf };
-  const own = (r: Rule) => ruleSql(r.column === 'run_ms' ? { ...r, column: 'duration_ms' } : r, where);
-  const among = (events: string, rs: Rule[]) => `${RUN} IN (SELECT ${RUN} FROM events WHERE ${time} AND ${[events, ...rs.map(own)].join(' AND ')})`;
+  const own = (r: Rule) => (r.column === 'failed' ? failedSql(r) : ruleSql(r.column === 'run_ms' ? { ...r, column: 'duration_ms' } : r, where));
+  const among = (events: string, rs: Rule[], not = '') => `${RUN} ${not}IN (SELECT ${RUN} FROM events WHERE ${time} AND ${[events, ...rs.map(own)].join(' AND ')})`;
   const queries = (rs: Rule[]) => among(QUERY, rs);
-  const runs = (rs: Rule[]) => among(`(${REQUEST} OR ${JOB})`, rs);
+  const runs = (rs: Rule[]) => among(`((${REQUEST} AND ${OUTER}) OR ${JOB})`, rs);
+  const without = (r: Rule) => among(QUERY, [{ ...r, op: OPPOSITE[r.op]! }], 'NOT ');
   // The store of a request is the one that it was for, or one that it asked about.
-  const either = (r: Rule) => (NOT.includes(r.op) ? own(r) : `(${own(r)} OR ${queries([r])})`);
+  const either = (r: Rule) => (OPPOSITE[r.op] ? own(r) : `(${own(r)} OR ${queries([r])})`);
   const whole = rules.filter(isWhole);
   const far = side === 'queries' ? OF_RUN : OF_QUERY;
-  const ask = side === 'queries' ? runs : queries;
+  // One after another, or all in one question if there is something that it has to be.
+  const ask = (rs: Rule[]): string[] => (side === 'queries' ? [runs(rs)] : rs.every((r) => OPPOSITE[r.op]) ? rs.map(without) : [queries(rs)]);
   const both = (r: Rule) => side !== 'queries' && OF_BOTH.includes(r.column);
 
   let parts: string[];
   if (any) {
-    parts = whole.map((r) => (far.includes(r.column) ? ask([r]) : both(r) ? either(r) : own(r)));
+    parts = whole.flatMap((r) => (far.includes(r.column) ? ask([r]) : both(r) ? either(r) : own(r)));
   } else {
     const others = whole.filter((r) => far.includes(r.column));
     const stores = whole.filter(both);
     parts = whole.filter((r) => !far.includes(r.column) && !both(r)).map(own);
-    if (others.length) parts.push(ask([...others, ...stores]));
-    else parts.push(...stores.map(either));
+    if (others.some((r) => !OPPOSITE[r.op]) || side === 'queries') parts.push(...(others.length ? ask([...others, ...stores]) : []));
+    else parts.push(...ask(others), ...stores.map(either));
   }
   return parts.length > 1 ? `(${parts.join(any ? ' OR ' : ' AND ')})` : parts[0] ?? '';
 }
@@ -102,7 +111,8 @@ function orderSql(sort: Sort[], known: readonly string[], usual: string, last: s
 }
 const pageSql = (a: Ask): string => ` LIMIT ${a.size} OFFSET ${(a.page - 1) * a.size}`;
 
-const queryWhere = (a: Ask): string => all(QUERY, a.time, COUNTS, a.filter, findSql(a.find));
+// What only a sample shows is in the list, with nothing that counts.
+const queryWhere = (a: Ask): string => all(QUERY, a.time, a.filter, findSql(a.find));
 
 /** The newest value of a property. */
 const newest = (key: string): string => `argMax(properties.${key}, timestamp)`;
@@ -112,8 +122,8 @@ const QUERY_SORTS = ['calls', 'total', 'p95', 'longest', 'each', 'failed', 'last
 /** The queries, each with all of its calls. */
 export const queriesSql = (a: Ask): string =>
   `SELECT ${KEY} AS id, ${newest('summary')} AS name, ${newest('source')} AS source, ${newest('version')} AS version, ${newest('table')} AS tbl, `
-  + `count() AS calls, sum(${MS}) AS total, quantile(0.95)(${MS}) AS p95, max(${MS}) AS longest, count() / uniq(${RUN}) AS each, `
-  + `countIf(properties.sql_outcome = 'error') AS failed, countIf(properties.sql_outcome IS NOT NULL) AS judged, max(${AT}) AS last, ${newest('statement')} AS statement `
+  + `countIf(${COUNTS}) AS calls, sumIf(${MS}, ${COUNTS}) AS total, quantileIf(0.95)(${MS}, ${COUNTS}) AS p95, maxIf(${MS}, ${COUNTS}) AS longest, countIf(${COUNTS}) / greatest(uniqIf(${RUN}, ${COUNTS}), 1) AS each, `
+  + `countIf(properties.sql_outcome = 'error' AND ${COUNTS}) AS failed, countIf(properties.sql_outcome IS NOT NULL AND ${COUNTS}) AS judged, max(${AT}) AS last, ${newest('statement')} AS statement `
   + `FROM events WHERE ${all(queryWhere(a), !a.plumbing && NAMED)} GROUP BY id${orderSql(a.sort, QUERY_SORTS, 'total DESC', 'id')}${pageSql(a)}`;
 
 export interface QueryRow {
@@ -132,10 +142,11 @@ export const readQueryRow = (r: unknown[]): QueryRow => ({
 
 /** All queries together, how many there are, and what was left out because it has no name. */
 export const queryTotalsSql = (a: Ask): string => {
-  const seen = a.plumbing ? `${KEY} IS NOT NULL` : NAMED;
+  const there = a.plumbing ? `${KEY} IS NOT NULL` : NAMED;
+  const seen = all(there, COUNTS);
   return `SELECT countIf(${seen}), sumIf(${MS}, ${seen}), quantileIf(0.5)(${MS}, ${seen}), quantileIf(0.95)(${MS}, ${seen}), quantileIf(0.99)(${MS}, ${seen}), `
-    + `countIf(properties.sql_outcome = 'error' AND ${seen}), countIf(properties.sql_outcome IS NOT NULL AND ${seen}), uniqIf(${KEY}, ${seen}), `
-    + `countIf(properties.summary IS NULL), sumIf(${MS}, properties.summary IS NULL) FROM events WHERE ${queryWhere(a)}`;
+    + `countIf(properties.sql_outcome = 'error' AND ${seen}), countIf(properties.sql_outcome IS NOT NULL AND ${seen}), uniqIf(${KEY}, ${there}), `
+    + `countIf(properties.summary IS NULL AND ${COUNTS}), sumIf(${MS}, properties.summary IS NULL AND ${COUNTS}) FROM events WHERE ${queryWhere(a)}`;
 };
 
 export interface QueryTotals { calls: number; total: number; p50: number; p95: number; p99: number; failed: number | null; queries: number; hidden: number; hiddenMs: number }
@@ -145,7 +156,7 @@ export const readTotals = (r: unknown[] = []): QueryTotals => ({
 
 /** What the chart draws, for `pointsSql`: how long queries took, and how many there were. */
 export const TIMES = `quantile(0.5)(${MS}), quantile(0.95)(${MS}), quantile(0.99)(${MS}), count()`;
-export const timesWhere = (a: Ask): string => all(queryWhere(a), !a.plumbing && NAMED);
+export const timesWhere = (a: Ask): string => all(queryWhere(a), COUNTS, !a.plumbing && NAMED);
 
 const requestWhere = (a: Ask): string => all(REQUEST, a.time, OUTER, a.filter);
 
@@ -185,6 +196,11 @@ export const jobsSql = (a: Ask): string =>
   `SELECT properties.job AS job, any(properties.job_kind) AS kind, count() AS runs, quantile(0.95)(${MS}) AS p95, countIf(toString(properties.failed) = 'true') AS failed, `
   + `avg(toFloat(properties.db_count)) AS queries, max(${AT}) AS last, countIf(toString(properties.detail) = 'false') AS short, sum(${MS}) AS total `
   + `FROM events WHERE ${all(jobWhere(a), COUNTS)} GROUP BY job ORDER BY total DESC, job LIMIT 1000`;
+
+/** How many turns came without their queries. What is asked of a query can't be asked of them, so it is left out. */
+export function shortSql(rules: Rule[], any: boolean, time: string, zone: string): string {
+  return `SELECT count() FROM events WHERE ${all(JOB, time, "toString(properties.detail) = 'false'", sideSql('jobs', rules.filter((r) => !OF_QUERY.includes(r.column)), any, time, zone))}`;
+}
 
 /** The turns in which a job found nothing to do. They come as one event a minute, and know only the job and the version.
  *  Null if a filter asks for something else, because then nobody can say whether they fit. */
@@ -226,10 +242,10 @@ export const readJobRun = (r: unknown[]): RunRow => ({
 
 const ofQuery = (id: string, time: string): string => all(QUERY, time, `${KEY} = ${quote(id)}`);
 
-/** What it is called, what it says, and its numbers. */
+/** What it is called, what it says, its numbers, and how often it was seen at all, samples too. */
 export const queryHeadSql = (id: string, time: string): string =>
-  `SELECT ${newest('summary')}, ${newest('statement')}, ${newest('table')}, ${newest('operation')}, max(${AT}), count(), sum(${MS}), quantile(0.5)(${MS}), quantile(0.95)(${MS}), max(${MS}), `
-  + `count() / uniq(${RUN}), countIf(properties.sql_outcome = 'error'), countIf(properties.sql_outcome IS NOT NULL), argMax(toString(properties.statement_truncated), timestamp) FROM events WHERE ${all(ofQuery(id, time), COUNTS)}`;
+  `SELECT ${newest('summary')}, ${newest('statement')}, ${newest('table')}, ${newest('operation')}, max(${AT}), countIf(${COUNTS}), sumIf(${MS}, ${COUNTS}), quantileIf(0.5)(${MS}, ${COUNTS}), quantileIf(0.95)(${MS}, ${COUNTS}), maxIf(${MS}, ${COUNTS}), `
+  + `countIf(${COUNTS}) / greatest(uniqIf(${RUN}, ${COUNTS}), 1), countIf(properties.sql_outcome = 'error' AND ${COUNTS}), countIf(properties.sql_outcome IS NOT NULL AND ${COUNTS}), argMax(toString(properties.statement_truncated), timestamp), count() FROM events WHERE ${ofQuery(id, time)}`;
 export const queryTimesWhere = (id: string, time: string): string => all(ofQuery(id, time), COUNTS);
 
 /** The places in the code that it comes from, the one that asked last first. The same text can stand in several. */

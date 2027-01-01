@@ -51,7 +51,7 @@ export default function QueryPage() {
   const sources = useMemo(() => (places.data?.rows ?? []).map((r) => ({ source: String(r[0]), version: text(r[1]), last: Number(r[2]) })), [places.data]);
   const back = { title: t('Queries'), href: '/queries' };
   const known = what.data?.rows[0];
-  if (!id || (known && Number(known[5] ?? 0) === 0)) return <Gone title={t("This query isn't here")} back={back} />;
+  if (!id || (known && Number(known[14] ?? 0) === 0)) return <Gone title={t("This query isn't here")} back={back} />;
   const name = text(known?.[0]);
   const statement = text(known?.[1]);
   const n = (i: number) => Number(head.data?.rows[0]?.[i] ?? 0);
@@ -68,7 +68,7 @@ export default function QueryPage() {
     <Page title={known ? nameOfQuery({ name, statement }) : t('Query')} back={back} about={known ? [text(known[3]), text(known[2])].filter(Boolean).join(', ') || ' ' : ' '} actions={<Actions>{tabs}</Actions>}>
       <Answer of={places} height={120}>{() => <SourceCard name={name} sources={sources} />}</Answer>
       <Answer of={head} height={320}>
-        {() => (n(5) === 0 ? <Section><Nothing title={t('Nothing in this period')} /></Section> : (
+        {() => (n(5) === 0 ? <Section><Nothing title={n(14) ? t('Only in turns without work') : t('Nothing in this period')}>{n(14) ? t('A job asks this when it looks for work and finds none. Such a turn is sent once in a while to show what it does, and counts nowhere.') : undefined}</Nothing></Section> : (
           <View className="gap-4">
             <Section>
               <View className="flex-row flex-wrap gap-x-10 gap-y-4">

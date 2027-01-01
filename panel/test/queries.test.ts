@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   idleSql, jobRows, jobRunsSql, jobsSql, queriesSql, queryHeadSql, queryPlacesSql, querySourcesSql, queryTotalsSql, queryVersionsSql, readJobRun, readQueryRow,
-  readRequest, readTotals, requestsSql, routesSql, RUN, sideSql, type Ask,
+  readRequest, readTotals, requestsSql, routesSql, RUN, shortSql, sideSql, type Ask,
 } from '../lib/queries.ts';
 import { pointsSql } from '../lib/sql.ts';
 import type { Op, Rule } from '../lib/table.ts';
@@ -38,7 +38,8 @@ test('with "or" every filter stands for itself', () => {
 test('the time of a request is a filter on the queries in it', () => {
   const sql = side('queries', [rule('run_ms', 'gte', '500'), rule('status', 'gte', '500')]);
   assert.equal(times(sql, 'SELECT'), 1);
-  assert.match(sql, /\(event = 'backend request' OR event = 'background job'\) AND toFloat\(properties\['duration_ms'\]\) >= 500 AND toFloat\(properties\['status'\]\) >= 500\)$/);
+  // A request that another one made has the same number, and is not what somebody means.
+  assert.match(sql, /\(\(event = 'backend request' AND \(properties\.nested IS NULL OR toString\(properties\.nested\) != 'true'\)\) OR event = 'background job'\) AND toFloat\(properties\['duration_ms'\]\) >= 500 AND toFloat\(properties\['status'\]\) >= 500\)$/);
 });
 
 test("the store of a request is its own, or that of one of its queries", () => {
@@ -51,6 +52,37 @@ test("the store of a request is its own, or that of one of its queries", () => {
   assert.equal(times(side('jobs', [rule('store', 'notin', 'ada')]), 'SELECT'), 0);
 });
 
+test('what a query may not be, none of the queries of a request may be', () => {
+  // Every request says BEGIN, which has no table. One query without the table must not be enough.
+  assert.equal(side('requests', [rule('table', 'notin', 'orders')]), `${RUN} NOT IN (SELECT ${RUN} FROM events WHERE ${TIME} AND event = 'db query' AND properties['table'] IN ('orders'))`);
+  const two = side('jobs', [rule('table', 'notin', 'orders'), rule('source', 'hasnt', 'sync')]);
+  assert.equal(times(two, 'NOT IN (SELECT'), 2);
+  assert.match(side('jobs', [rule('table', 'empty')]), /NOT IN \(SELECT .* AND \(properties\['table'\] IS NOT NULL AND properties\['table'\] != ''\)\)$/);
+  // Next to what it has to be, it is about the same query.
+  const same = side('requests', [rule('duration_ms', 'gte', '100'), rule('table', 'notin', 'orders')]);
+  assert.equal(times(same, 'SELECT'), 1);
+  assert.doesNotMatch(same, /NOT IN \(SELECT/);
+  // The store of a request stays a question of its own then.
+  const stores = side('requests', [rule('store', 'in', 'ada'), rule('table', 'notin', 'orders')]);
+  assert.equal(times(stores, 'NOT IN (SELECT'), 1);
+  assert.match(stores, /properties\['store'\] IN \('ada'\) OR /);
+  // On the queries themselves it says what it says.
+  assert.equal(side('queries', [rule('table', 'notin', 'orders')]), "(properties['table'] IS NULL OR properties['table'] NOT IN ('orders'))");
+});
+
+test('a request or job that failed is found by what the lists count as failed', () => {
+  const failed = side('jobs', [rule('failed', 'is', 'true')]);
+  assert.match(failed, /toString\(properties\.failed\), ''\) = 'true' OR .*properties\.status\), 0\) >= 500/);
+  for (const not of [rule('failed', 'is', 'false'), rule('failed', 'isnt', 'true')]) assert.equal(side('jobs', [not]), `NOT ${failed}`);
+  assert.equal(side('jobs', [rule('failed', 'isnt', 'false')]), failed);
+  assert.match(side('queries', [rule('failed', 'is', 'true')]), /IN \(SELECT/);
+});
+
+test('turns without their queries are counted whatever is asked of a query', () => {
+  assert.equal(shortSql([rule('table', 'in', 'orders')], false, TIME, 'UTC'), shortSql([], false, TIME, 'UTC'));
+  assert.match(shortSql([rule('job', 'in', 'sweep'), rule('table', 'in', 'orders')], false, TIME, 'UTC'), /'false' AND properties\['job'\] IN \('sweep'\)$/);
+});
+
 test('a quote in a filter stays in its value', () => {
   assert.match(side('requests', [rule('table', 'in', "o'r) OR 1=1 --")]), /IN \('o''r\) OR 1=1 --'\)/);
   assert.match(queriesSql(ask({ find: "o'r" })), /ILIKE '%o''r%'/);
@@ -58,16 +90,18 @@ test('a quote in a filter stays in its value', () => {
 
 test('the queries: what counts, what is hidden, and the order', () => {
   const sql = queriesSql(ask({ sort: [{ column: 'p95', down: true }, { column: 'id; DROP', down: true }], page: 3 }));
-  assert.match(sql, /properties\.sampled IS NULL OR toString\(properties\.sampled\) != 'true'/);
+  // What only a sample shows is in the list too, and counts nothing.
+  assert.doesNotMatch(sql.slice(sql.indexOf('FROM events')), /sampled/);
+  for (const number of ['countIf(', 'sumIf(toFloat(properties.duration_ms), ', 'quantileIf(0.95)(toFloat(properties.duration_ms), ', 'maxIf(toFloat(properties.duration_ms), ']) assert.ok(sql.includes(`${number}(properties.sampled IS NULL`), number);
   assert.match(sql, /AND properties\.summary IS NOT NULL GROUP BY id ORDER BY p95 DESC, id LIMIT 25 OFFSET 50$/);
   assert.match(queriesSql(ask()), /ORDER BY total DESC, id LIMIT 25 OFFSET 0$/);
   assert.doesNotMatch(queriesSql(ask({ plumbing: true })), /summary IS NOT NULL/);
-  assert.match(sql, new RegExp(`count\\(\\) / uniq\\(${RUN.replace(/[().]/g, '\\$&')}\\) AS each`));
+  assert.ok(sql.includes(` / greatest(uniqIf(${RUN}, `));
 });
 
 test('the sums know what was hidden', () => {
   const sql = queryTotalsSql(ask());
-  assert.match(sql, /countIf\(properties\.summary IS NULL\), sumIf\(toFloat\(properties\.duration_ms\), properties\.summary IS NULL\) FROM events/);
+  assert.match(sql, /countIf\(properties\.summary IS NULL AND \(properties\.sampled/);
   assert.doesNotMatch(sql.slice(sql.indexOf('FROM events')), /summary/);
   assert.deepEqual(readTotals([10, 50, 1, 4, 9, 0, 0, 3, 7, 2]), { calls: 10, total: 50, p50: 1, p95: 4, p99: 9, failed: null, queries: 3, hidden: 7, hiddenMs: 2 });
 });
