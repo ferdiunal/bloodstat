@@ -15,6 +15,8 @@ services:
     stop_grace_period: 30s
     environment:
       TENANTS_KEY: ${TENANTS_KEY:?Put it in the file .env. The first lines of compose.yaml show how}
+      # For an app that should only make tenants, and never see what is in them. Leave it out if you don't need it.
+      TENANTS_MAKE_KEY: ${TENANTS_MAKE_KEY:-}
       # For the main Bloodstat. Every tenant has a key of its own.
       BLOODSTAT_KEY: ${BLOODSTAT_KEY:-}
       IDLE_MINUTES: ${IDLE_MINUTES:-15}

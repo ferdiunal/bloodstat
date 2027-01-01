@@ -27,6 +27,7 @@ TENANTS_KEY=$(openssl rand -hex 32) node tenants/server.mjs
 | Variable | What it is | If you leave it out |
 | --- | --- | --- |
 | `TENANTS_KEY` | The secret of your app for `/v1/tenants`, of at least 32 characters | It doesn't start |
+| `TENANTS_MAKE_KEY` | A second secret, that can [only make tenants](#a-key-that-can-only-make-tenants), of at least 32 characters | There is no such key |
 | `BLOODSTAT_KEY` | The key of the main Bloodstat | It makes one |
 | `BLOODSTAT_POSTGRES` | A [copy in Postgres](../docs/postgres.md), for the main Bloodstat only | No copy |
 | `BLOODSTAT_DATA` | The folder for everything | `bloodstat-data` |
@@ -65,6 +66,13 @@ curl -X POST https://stats.yourcompany.com/v1/tenants \
 
 If two of your systems have the same ids, such as a test system and the real one, give each its own server, or put something in front of the id.
 
+### A key that can only make tenants
+
+`TENANTS_KEY` opens everything of everybody. If your app only has to make tenants, give it another secret, in `TENANTS_MAKE_KEY`, and keep `TENANTS_KEY` to yourself. Use it in the same way:
+
+- **It can do `POST /v1/tenants`, and nothing else.** It gets the token of the tenant back, which is public anyway. It can also give a tenant another name, because asking again does that.
+- **Anything else is answered with `403`**, such as the list of tenants, the key of one, or deleting one. It doesn't open the panel either.
+
 ### The others
 
 | Request | What it does | Answer |
@@ -84,6 +92,7 @@ The answer says what, in the same form as PostHog's: `{"type": "â€¦", "code": "â
 | --- | --- | --- |
 | `400` | `invalid_input`, `invalid_json` | Correct it. `attr` says whether it is the `id` or the `name` |
 | `401` | `not_authenticated` | The `TENANTS_KEY` is missing or wrong |
+| `403` | `permission_denied` | The `TENANTS_MAKE_KEY` can't do this |
 | `404` | `not_found` | There is no such tenant |
 | `405` | `method_not_allowed` | The address is right, and the method isn't |
 | `412` | `already_exists` | Only with `If-None-Match: *`. Take another id |

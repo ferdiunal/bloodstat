@@ -301,11 +301,14 @@ async function readJson(req) {
   return value;
 }
 
-async function tenantsApi(fleet, secret, req, res, path, query) {
+async function tenantsApi(fleet, secret, maker, req, res, path, query) {
   const { method } = req;
-  permitted(secret, req);
-  const wrongMethod = () => new Refused(405, 'method_not_allowed', "This address doesn't take that method.");
   const parts = path.split('/').slice(3).filter(Boolean);
+  if (maker && same(bearer(req), maker)) {
+    // What it gets back is the token, which is public anyway.
+    if (parts.length || method !== 'POST') throw new Refused(403, 'permission_denied', 'This key can only make tenants.');
+  } else permitted(secret, req);
+  const wrongMethod = () => new Refused(405, 'method_not_allowed', "This address doesn't take that method.");
   const nobody = () => new Refused(404, 'not_found', 'There is no such tenant.');
 
   if (parts.length === 0) {
@@ -346,14 +349,15 @@ async function tenantsApi(fleet, secret, req, res, path, query) {
 
 // ---------------------------------------------------------------------------------------------------------
 
-export function makeServer({ fleet, secret }) {
+export function makeServer({ fleet, secret, maker = '' }) {
   if (!secret || secret.length < 32) throw new Error('TENANTS_KEY is missing, or shorter than 32 characters. Make one with: openssl rand -hex 32');
+  if (maker && (maker.length < 32 || maker === secret)) throw new Error('TENANTS_MAKE_KEY is shorter than 32 characters, or the same as TENANTS_KEY. Make one with: openssl rand -hex 32');
   return http.createServer(async (req, res) => {
     try {
       // Not `new URL`, which throws for addresses such as `//`.
       const [path] = req.url.split(/[?#]/, 1);
       const query = new URLSearchParams(req.url.slice(path.length + 1));
-      if (path === '/v1/tenants' || path.startsWith('/v1/tenants/')) return await tenantsApi(fleet, secret, req, res, path, query);
+      if (path === '/v1/tenants' || path.startsWith('/v1/tenants/')) return await tenantsApi(fleet, secret, maker, req, res, path, query);
       if (path === '/v1/open') return await openTenant(fleet, secret, req, res);
       const body = await bodyOf(req);
       // Not with the key in the address, where it would stay in the history and in logs.
@@ -383,7 +387,7 @@ async function start() {
     idleMs: number('IDLE_MINUTES', 15) * 60_000,
     keepDays: number('KEEP_DAYS', 0),
   });
-  const server = makeServer({ fleet, secret: process.env.TENANTS_KEY });
+  const server = makeServer({ fleet, secret: process.env.TENANTS_KEY, maker: process.env.TENANTS_MAKE_KEY });
   process.on('exit', () => fleet.kill());
   let stopping = false;
   for (const signal of ['SIGINT', 'SIGTERM']) {

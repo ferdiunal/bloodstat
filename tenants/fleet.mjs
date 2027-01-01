@@ -16,7 +16,7 @@ const DAY_MS = 86_400_000;
 
 /** These are for the main Bloodstat only. With BLOODSTAT_KEY, every tenant would get the same key. */
 const MAIN_ONLY = ['BLOODSTAT_KEY', 'BLOODSTAT_POSTGRES'];
-const OURS = ['TENANTS_KEY', 'BLOODSTAT_DATA', 'PORT', 'HOST'];
+const OURS = ['TENANTS_KEY', 'TENANTS_MAKE_KEY', 'BLOODSTAT_DATA', 'PORT', 'HOST'];
 
 const without = (env, names) => Object.fromEntries(Object.entries(env).filter(([name]) => !names.includes(name)));
 const digest = (text) => createHash('sha256').update(text).digest('base64');
