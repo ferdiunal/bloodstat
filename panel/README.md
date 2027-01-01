@@ -13,6 +13,7 @@ A second dashboard for Bloodstat, made with [PanelUI](https://panelui.dev). It i
 | Flags | Make a flag, turn it on or off, and drag how many people get it |
 | Experiments, Surveys | Make one, see who is ahead and how sure that is, pause, stop, and give everybody the better variant |
 | Errors | See what breaks and where in the code, and mark it as solved |
+| Queries | See what your server asks its database, in which request or background job, and open the line of code. It is there once [your server sends that](#queries) |
 | AI costs, SQL | See what your AI calls cost, read a conversation step by step, and ask anything else |
 | Set up | Copy the code for your site and your coding agent, take the token of an app you have, and turn recording on or off |
 
@@ -29,6 +30,21 @@ Every list and every chart has the same filters, which work like the advanced on
 - All of it stands in the address, so a link shows the same to somebody else. From one page with events to the next, the filters come along.
 
 Events and people are filtered by Bloodstat, among all there are. The other lists are short, so the browser does it. Trends, funnels and retention can't be filtered by the name of an event, its time or the ID of a person, because Bloodstat's questions have no place for that. The page says so if you try.
+
+## Queries
+
+The page **Queries** shows four events that your server sends with any library of PostHog, or to `/batch/` itself. It isn't in the menu until the first `db query` has come.
+
+| Event | One for each | Properties that the page reads |
+| --- | --- | --- |
+| `backend request` | request | `method`, `route`, `status`, `duration_ms`, `db_count`, `db_ms`, `surface`, `truncated_events`. `nested` is true for a request that another one made on the same server |
+| `background job` | job from a queue, or turn of one that runs by the clock | `job`, `job_kind` (`queue` or `periodic`), `outcome` (`succeeded`, `failed`, `retried`, `cancelled`), `failed`, `error_type`, `wait_ms`, `duration_ms`, `db_count`, `db_ms`, `truncated_events`. `detail` is false if its queries were left out, and `sampled` is true for one that only shows what a turn without work looks like, and counts nowhere |
+| `background idle` | minute in which a job looked and found nothing to do | `job`, `runs`, `db_count` |
+| `db query` | query in one of them | `summary` (its name), `source` (`src/orders/list.rs:42`), `statement` (the SQL, without values), `fingerprint` (the same for the same SQL), `table`, `operation`, `sql_outcome` (`success` or `error`), `duration_ms`, `offset_ms` (since its request or job began) |
+
+All of them have `trace_id`, which a request and the jobs that come of it share, `run_id`, which is another one for each of those, and `version`, `store` and `tenant_id` if you have them. `redis command` with `operation` and `namespace` is shown in a request too.
+
+`SOURCE_URL` makes links of the sources, such as `https://github.com/you/app/blob/{version}/{file}#L{line}`. Everybody who can sign in to the panel gets to see that address, with [several tenants](../tenants/README.md) those of each of them, and nobody else.
 
 ## Language
 
@@ -54,6 +70,7 @@ Open http://localhost:8080, and sign in with the key that Bloodstat printed.
 | `BLOODSTAT_URL` | Where Bloodstat is | `http://localhost:7777` |
 | `PORT` | Where the panel listens | `8080` |
 | `HOST` | `0.0.0.0` lets other computers in | `127.0.0.1` |
+| `SOURCE_URL` | [Where to read the code](#queries) that a query comes from | Sources can only be copied |
 
 ## With Docker
 

@@ -44,6 +44,10 @@ The same mistake is one line, however often it happens. Open one to see where it
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="error-dark.png"><img src="error.png" alt="One error, with the lines of code and the people who had it"></picture>
 
+## Queries
+
+What your server asks its database: which query takes the most time, which one is asked again and again in one request, and in which line of your code it stands. Background jobs are there too. It is a page of the [panel](../panel/README.md#queries), and shows up once your server sends its queries.
+
 ## SQL
 
 Ask anything, and put the answer on the overview as a line, bars, a number or a table.

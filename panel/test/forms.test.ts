@@ -84,6 +84,8 @@ test('addresses of pages', () => {
   assert.equal(pageOf('/person', 'a&b/c'), '/person?id=a%26b%2Fc');
   assert.equal(listOf('/flag'), '/feature-flags');
   assert.equal(listOf('/sql'), '/sql');
+  assert.equal(listOf('/query'), '/queries');
+  assert.equal(listOf('/request'), '/queries');
   assert.equal(listOf('/constructor'), '/constructor');
   for (const [next, to] of [['/sql?q=1', '/sql?q=1'], ['/panel/people', '/people'], ['/panel', '/'], ['//evil.example', null], ['/\\evil.example', null], ['https://evil.example', null], ['/panel//evil.example', null], ['', null], [null, null]] as const) assert.equal(readNext(next), to, String(next));
 });

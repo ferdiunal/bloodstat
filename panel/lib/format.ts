@@ -61,6 +61,9 @@ export function length(seconds: number): string {
 /** How long an answer took, where a tenth of a second says something. */
 export const seconds = (s: number): string => t('{s} s', { s: s < 10 ? show(Math.round(s * 10) / 10) : pretty(s) });
 
+/** How long something took that is mostly over in a moment. */
+export const millis = (ms: number): string => (ms < 1000 ? t('{ms} ms', { ms: show(Math.round(ms * 10) / 10) }) : ms < 60_000 ? seconds(ms / 1000) : length(ms / 1000));
+
 export function ago(ms: number, now: number): string {
   const s = Math.max(0, Math.round((now - ms) / 1000));
   if (s < 5) return t('now');

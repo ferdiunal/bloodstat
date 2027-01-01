@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useView } from './data.tsx';
 import { filterParams, readQuery, writeSort, type Params, type Query, type Rule, type Sort } from './table.ts';
 import { RANGES, type RangeName } from './time.ts';
@@ -29,6 +29,24 @@ export interface TableState {
   setFind: (text: string) => void;
   setPage: (page: number) => void;
   setSize: (size: number) => void;
+}
+
+/** The same for the second table of a page, which has no place in the address. */
+export function useOwnTable(size = 10): TableState {
+  const [query, setQuery] = useState<Query>({ rules: [], any: false, sort: [], page: 1, size, find: '' });
+  return useMemo(() => {
+    const change = (next: Partial<Query>) => setQuery((q) => ({ ...q, page: 1, ...next }));
+    return {
+      query,
+      setRules: (rules, any) => change({ rules, any }), setSort: (sort) => change({ sort }), setFind: (find) => change({ find }),
+      setPage: (page) => change({ page }), setSize: (next) => change({ size: next }),
+    };
+  }, [query]);
+}
+
+/** A table on a page that has the filters itself, for everything on it. */
+export function withoutRules(state: TableState): TableState {
+  return { ...state, query: { ...state.query, rules: [], any: false } };
 }
 
 /** The filters, the order and the page of a table. All of it stands in the address. Whatever changes, the first page comes

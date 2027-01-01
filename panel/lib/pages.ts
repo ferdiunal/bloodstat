@@ -6,7 +6,7 @@ import type { Params } from './table.ts';
 /** The list that each of them belongs to. */
 export const LISTS = {
   '/event': '/events', '/person': '/people', '/cohort': '/cohorts', '/flag': '/feature-flags', '/experiment': '/experiments',
-  '/survey': '/surveys', '/error': '/errors', '/replay': '/replays', '/trace': '/ai', '/tenants/manage': '/tenants',
+  '/survey': '/surveys', '/error': '/errors', '/replay': '/replays', '/trace': '/ai', '/query': '/queries', '/request': '/queries', '/tenants/manage': '/tenants',
 } as const;
 
 /** A person has the id that the library gave them, and not a number. */

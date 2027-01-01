@@ -10,9 +10,11 @@ import { m, t } from '@/lib/i18n.ts';
 import { linkOf } from '@/lib/insights.ts';
 import { listOf } from '@/lib/pages.ts';
 import { useBloodstat } from '@/lib/session.tsx';
+import { ANY_SQL } from '@/lib/queries.ts';
 import { LIVE_SQL } from '@/lib/sql.ts';
 import Activity from 'lucide-react-native/icons/activity';
 import Building2 from 'lucide-react-native/icons/building-2';
+import Database from 'lucide-react-native/icons/database';
 import Bug from 'lucide-react-native/icons/bug';
 import ChevronsUpDown from 'lucide-react-native/icons/chevrons-up-down';
 import CirclePlay from 'lucide-react-native/icons/circle-play';
@@ -35,7 +37,7 @@ import { useWide } from './page.tsx';
 import { useInk } from './theme.ts';
 
 type Icon = ComponentType<{ size?: number; color?: string }>;
-interface Place { href: string; title: string; icon: Icon }
+interface Place { href: string; title: string; icon: Icon; /** Only there if a server sends its queries. */ queries?: boolean }
 
 const GROUPS: Place[][] = [
   [
@@ -60,6 +62,7 @@ const GROUPS: Place[][] = [
   ],
   [
     { href: '/errors', title: m('Errors'), icon: Bug },
+    { href: '/queries', title: m('Queries'), icon: Database, queries: true },
     { href: '/ai', title: m('AI costs'), icon: Sparkles },
     { href: '/sql', title: m('SQL'), icon: Terminal },
     { href: '/setup', title: m('Set up'), icon: Plug },
@@ -93,9 +96,10 @@ function Places({ onGo }: { onGo: (href: string) => void }) {
   const ink = useInk();
   const wide = useWide();
   const { admin } = useBloodstat();
+  const queries = Number(useSql(ANY_SQL).data?.rows[0]?.[0] ?? 0) > 0;
   return (admin ? [ADMIN, ...GROUPS] : GROUPS).map((group, i) => (
     <View key={i} className="gap-0.5">
-      {group.map(({ href, title, icon: Icon }) => {
+      {group.filter((p) => !p.queries || queries || isAt(path, p.href)).map(({ href, title, icon: Icon }) => {
         const here = isAt(path, href);
         return (
           <Pressable

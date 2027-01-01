@@ -6,6 +6,8 @@
 //   BLOODSTAT_URL=http://10.0.0.5:7777     another Bloodstat
 //   PORT=9000                              another port
 //   HOST=0.0.0.0                           accept connections from outside, not only from this computer
+//   SOURCE_URL=https://github.com/you/app/blob/{version}/{file}#L{line}
+//                                          where to read the code that a query comes from
 //
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -123,10 +125,41 @@ async function serveFile(req, res, dir, pathname) {
   createReadStream(file).on('error', () => res.destroy()).pipe(res);
 }
 
-export function makeServer({ dir, target }) {
+/** What SOURCE_URL says, or null without one. Something that can't work stops the panel, and not the first who needs it. */
+export function readSource(url) {
+  if (!url) return null;
+  if (!/^https:\/\/[^\s{}/]+\//.test(url) || !url.includes('{file}')) throw new Error('SOURCE_URL has to start with https:// and a host, and to have {file} in it.');
+  return url;
+}
+
+/** Whether Bloodstat knows who is asking. */
+function isIn(req, target) {
+  const headers = { host: req.headers.host ?? target.host };
+  for (const name of ['cookie', 'authorization']) if (req.headers[name]) headers[name] = req.headers[name];
+  if (!headers.cookie && !headers.authorization) return Promise.resolve(false);
+  return new Promise((done) => {
+    const to = (target.protocol === 'https:' ? https : http).request(
+      { protocol: target.protocol, hostname: target.hostname, port: target.port, servername: target.hostname, method: 'GET', path: '/api/projects/1/', headers, timeout: 5000 },
+      (from) => { from.resume(); done(from.statusCode === 200); },
+    );
+    to.on('timeout', () => to.destroy());
+    to.on('error', () => done(false));
+    to.end();
+  });
+}
+
+/** What the panel has to know from this server. The address of somebody's code is only for who has signed in. */
+async function serveSettings(req, res, target, source) {
+  const known = await isIn(req, target);
+  res.writeHead(known ? 200 : 401, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+  res.end(JSON.stringify(known ? { source_url: source } : { detail: 'Sign in first.' }));
+}
+
+export function makeServer({ dir, target, source = null }) {
   return http.createServer((req, res) => {
     // Not `new URL`, which throws for addresses such as `//`.
     const pathname = req.url.split(/[?#]/, 1)[0];
+    if (req.method === 'GET' && pathname === '/panel-settings.json') return void serveSettings(req, res, target, source);
     if (!isPage(req.method, pathname)) return pass(req, res, target);
     if (/^\/panel(\/|$)/.test(pathname)) return res.writeHead(301, { location: movedTo(req.url), 'cache-control': 'no-cache' }).end();
     void serveFile(req, res, dir, pathname);
@@ -138,7 +171,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const port = Number(process.env.PORT ?? 8080);
   const host = process.env.HOST ?? '127.0.0.1';
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
-  const server = makeServer({ dir, target }).listen(port, host, () => {
+  const server = makeServer({ dir, target, source: readSource(process.env.SOURCE_URL) }).listen(port, host, () => {
     console.log(`\n  The panel is at http://localhost:${port}\n  Bloodstat is at ${target.origin}\n`);
   });
   // In a container nobody else ends it, and Docker would wait for ten seconds. What is under way may finish.

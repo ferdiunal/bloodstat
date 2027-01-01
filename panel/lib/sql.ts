@@ -2,7 +2,7 @@
 // ../src/pages.blood, so that both show the same numbers.
 import { m } from './i18n.ts';
 import type { Sort } from './table.ts';
-import { DAY, HOUR, readWall, type Span } from './time.ts';
+import { DAY, HOUR, MINUTE, readWall, type Span } from './time.ts';
 import { columnSql, EVENTS, quote, sortSql } from './where.ts';
 
 export { quote };
@@ -43,6 +43,7 @@ export function visitsSql(time: string, more = ''): string {
 }
 
 function pieceSql(step: number): string {
+  if (step === MINUTE) return 'toStartOfMinute(timestamp)';
   if (step === HOUR) return 'toStartOfHour(timestamp)';
   if (step === 3 * HOUR) return 'toStartOfHour(timestamp) - INTERVAL (toHour(timestamp) % 3) HOUR';
   return step === DAY ? 'toDate(timestamp)' : 'toStartOfWeek(timestamp, 1)';

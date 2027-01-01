@@ -34,6 +34,8 @@ services:
       - bloodstat
     environment:
       BLOODSTAT_URL: http://bloodstat:7777
+      # Where to read the code that a query comes from: https://github.com/you/app/blob/{version}/{file}#L{line}
+      SOURCE_URL: ${SOURCE_URL:-}
     ports:
       # Only this computer gets in, such as a web server with a certificate. PANEL_ADDRESS=0.0.0.0:8080 lets everybody in.
       - "${PANEL_ADDRESS:-127.0.0.1:8080}:8080"
