@@ -159,7 +159,7 @@ export function DataTable<R>({ name, state, cols, more = [], colOf, onColumns, o
     const text = option ?? (c.kind === 'date' ? clock(typeof v === 'number' ? v : Date.parse(String(v))) : typeof v === 'number' ? show(v) : c.kind === 'yes' ? (String(v) === 'true' ? t('Yes') : t('No')) : show(v));
     return <Text size="sm" numberOfLines={1} className={c.right ? 'tabular-nums' : ''}>{text}</Text>;
   };
-  // A row with a switch in it can't be one big button, so there its name opens it.
+  // A row with a switch in it can't be one big button, so there everything but the switch opens it.
   const whole = !!onOpen && !shown.some((c) => c.control);
   const room = shown.reduce((sum, c) => sum + (c.width ?? 220), 0);
 
@@ -189,10 +189,13 @@ export function DataTable<R>({ name, state, cols, more = [], colOf, onColumns, o
         </Table.Header>
         <Table.Body>
           {here.map((row) => (
-            <Table.Row key={keyOf(row)} className={`px-3 ${whole ? 'web:hover:bg-muted' : ''}`} onPress={whole ? () => onOpen(row) : undefined}>
+            <Table.Row key={keyOf(row)} className={`px-3 ${onOpen ? 'web:hover:bg-muted' : ''}`} onPress={whole ? () => onOpen(row) : undefined}>
               {shown.map((c) => (
                 <Table.Cell key={c.id} className={`min-w-0 ${gap(c)}`}>
-                  {c.main && onOpen && !whole ? <Pressable accessibilityRole="link" onPress={() => onOpen(row)} className="min-w-0 shrink active:opacity-60">{cell(c, row)}</Pressable> : cell(c, row)}
+                  {!onOpen || whole || c.control ? cell(c, row)
+                    : c.main ? <Pressable accessibilityRole="link" onPress={() => onOpen(row)} className="min-w-0 flex-1 active:opacity-60">{cell(c, row)}</Pressable>
+                    // Only for a mouse or a finger. For everybody else there is the name.
+                    : <Pressable tabIndex={-1} onPress={() => onOpen(row)} className={`min-w-0 flex-1 active:opacity-60 ${c.right ? 'items-end' : ''}`}>{cell(c, row)}</Pressable>}
                 </Table.Cell>
               ))}
             </Table.Row>

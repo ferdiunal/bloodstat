@@ -1,5 +1,4 @@
 import { useQueryClient } from '@tanstack/react-query';
-import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
 import { Button } from 'panelui-native/components/button';
 import { Dialog } from 'panelui-native/components/dialog';
@@ -10,11 +9,12 @@ import { Text } from 'panelui-native/primitives/text';
 import { useState } from 'react';
 import { Platform, View } from 'react-native';
 import NotFound from '../+not-found.tsx';
+import { useCopy } from '@/components/copy.ts';
 import { useDo } from '@/components/do.tsx';
 import { useEscape } from '@/components/escape.ts';
 import { useClock } from '@/components/events.tsx';
 import { Facts } from '@/components/lists.tsx';
-import { Answer, Columns, Page, Section } from '@/components/page.tsx';
+import { Answer, Columns, Gone, isGone, Page, Section } from '@/components/page.tsx';
 import { useOpen } from '@/components/tenant.tsx';
 import type { Api, Tenant } from '@/lib/api.ts';
 import { useAsk } from '@/lib/data.tsx';
@@ -24,11 +24,6 @@ import { useBloodstat, useSession } from '@/lib/session.tsx';
 import { isName, loginLink } from '@/lib/tenants.ts';
 
 const pathOf = (id: string): string => `/v1/tenants/${encodeURIComponent(id)}`;
-
-function useCopy(): (text: string, done: string) => void {
-  const { toast } = useToast();
-  return (text, done) => void Clipboard.setStringAsync(text).then(() => toast.show({ variant: 'success', label: done }));
-}
 
 function About({ admin, tenant }: { admin: Api; tenant: Tenant }) {
   const { project } = useBloodstat();
@@ -63,7 +58,7 @@ function Access({ admin, tenant, address }: { admin: Api; tenant: Tenant; addres
     <Section title={t('For its panel')} about={t('Whoever has this key sees and changes everything of this tenant, and nothing of another')}>
       {key === null ? <Button size="sm" variant="outline" className="self-start" loading={busy} onPress={() => void show()}>{t('Show the key')}</Button> : (
         <>
-          <Facts of={[[t('Address'), `${address}/panel`], [t('Key'), key]]} />
+          <Facts of={[[t('Address'), address], [t('Key'), key]]} />
           <View className="flex-row flex-wrap gap-2">
             <Button size="sm" variant="outline" onPress={() => copy(key, t('The key is copied'))}>{t('Copy the key')}</Button>
             <Button size="sm" variant="outline" onPress={() => copy(loginLink(address, key), t('The link is copied. The key is in it'))}>{t('Copy a login link')}</Button>
@@ -133,9 +128,11 @@ function Manage({ admin, id }: { admin: Api; id: string }) {
   const { busy, open } = useOpen();
   const tenant = useAsk(['tenants', id], (_, signal) => admin.send<Tenant>('GET', pathOf(id), undefined, signal), { keep: false });
   const address = admin.base || (Platform.OS === 'web' ? window.location.origin : '');
+  const back = { title: t('Tenants'), href: '/tenants' };
+  if (isGone(tenant.error)) return <Gone title={t("This tenant isn't here")} back={back} shared />;
   return (
     <Page
-      title={tenant.data?.name ?? t('Manage')} back={{ title: t('Tenants'), href: '/tenants' }}
+      title={tenant.data?.name ?? t('Manage')} back={back}
       actions={tenant.data ? <Button size="sm" loading={busy !== undefined} onPress={() => open(id)}>{t('Open its panel')}</Button> : undefined}
     >
       <Answer of={tenant} height={300}>

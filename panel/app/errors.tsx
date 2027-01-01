@@ -13,6 +13,7 @@ import { useAsk, useSql, useView } from '@/lib/data.tsx';
 import { ISSUE_STATES, titleOf } from '@/lib/errors.ts';
 import { ago, counted } from '@/lib/format.ts';
 import { m, t } from '@/lib/i18n.ts';
+import { pageOf } from '@/lib/pages.ts';
 import { useParams, useTable } from '@/lib/params.ts';
 import { useBloodstat } from '@/lib/session.tsx';
 import { DAY, readWall, stepOf, toWall } from '@/lib/time.ts';
@@ -43,7 +44,7 @@ export default function Errors() {
     }
     return out;
   }, [perDay.data, now, project.timezone]);
-  const go = (x: Issue) => router.push(`/errors/${x.id}` as never);
+  const go = (x: Issue) => router.push(pageOf('/error', x.id) as never);
   const cols = useMemo<Col<Issue>[]>(() => [
     {
       id: 'error', title: t('Error'), kind: 'text', first: 'has', main: true, value: (x) => `${titleOf(x)} ${x.name ?? ''}`.trim(),

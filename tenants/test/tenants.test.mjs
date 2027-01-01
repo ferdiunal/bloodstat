@@ -269,7 +269,7 @@ describe('with the real Bloodstat', { skip: MISSING }, () => {
       }
       return r;
     };
-    const login = (key, headers = {}) => go('POST', '/login?next=/panel', { body: `key=${key}`, headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers } });
+    const login = (key, headers = {}) => go('POST', '/login?next=/people', { body: `key=${key}`, headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers } });
     return { jar, go, login, project: async (headers) => (await go('GET', '/api/projects/1/', { headers })).json };
   };
 
@@ -278,7 +278,7 @@ describe('with the real Bloodstat', { skip: MISSING }, () => {
     const me = browser();
     const r = await me.login(SECRET, { 'x-forwarded-proto': 'https' });
     assert.equal(r.status, 303);
-    assert.equal(r.headers.get('location'), '/panel');
+    assert.equal(r.headers.get('location'), '/people');
     assert.equal(r.headers.getSetCookie().length, 3);
     for (const c of r.headers.getSetCookie()) assert.match(c, /; Path=\/; HttpOnly; SameSite=(Lax|Strict); Max-Age=2592000; Secure$/);
     // The key itself is in none of them.

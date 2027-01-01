@@ -2,25 +2,29 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Button, type ButtonProps } from 'panelui-native/components/button';
 import { Dialog } from 'panelui-native/components/dialog';
 import { useToast } from 'panelui-native/components/toast';
-import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useState, type ReactNode } from 'react';
-import { Platform } from 'react-native';
 import type { Api } from '@/lib/api.ts';
 import { t } from '@/lib/i18n.ts';
 import { useBloodstat } from '@/lib/session.tsx';
 import { useEscape } from './escape.ts';
 
-/** Changes something in Bloodstat, and asks again for everything that it may have changed. Says so if it didn't work. */
-export function useDo(): { busy: boolean; act: (what: (api: Api) => Promise<unknown>, done?: string) => Promise<boolean> } {
+type Act = (what: (api: Api) => Promise<unknown>, done?: string, gone?: string | number) => Promise<boolean>;
+
+/** Changes something in Bloodstat, and asks again for everything that it may have changed. Says so if it didn't work.
+ *  `gone` is the id of something that it deletes, which nobody should ask for again. */
+export function useDo(): { busy: boolean; act: Act } {
   const { api } = useBloodstat();
   const queries = useQueryClient();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
-  const act = useCallback(async (what: (api: Api) => Promise<unknown>, done?: string) => {
+  const act = useCallback<Act>(async (what, done, gone) => {
     setBusy(true);
     try {
       await what(api);
-      await queries.invalidateQueries();
+      // The first two are the address and the tenant, which has an id too.
+      const old = (q: { queryKey: readonly unknown[] }) => gone !== undefined && q.queryKey.slice(2).some((k) => String(k) === String(gone));
+      void queries.invalidateQueries({ predicate: old, refetchType: 'none' });
+      await queries.invalidateQueries({ predicate: (q) => !old(q) });
       if (done) toast.show({ variant: 'success', label: done });
       return true;
     } catch (e) {
@@ -60,13 +64,4 @@ export function Sure({ title, children, yes, onYes, button, variant = 'outline',
       </Dialog>
     </>
   );
-}
-
-/** Opens one of Bloodstat's own pages. On a phone that is a browser inside the app, where somebody signs in once. */
-export function useClassic(): (path: string) => void {
-  const { api } = useBloodstat();
-  return useCallback((path) => {
-    if (Platform.OS === 'web') window.open(path, '_blank', 'noopener');
-    else void WebBrowser.openBrowserAsync(api.base + path);
-  }, [api]);
 }

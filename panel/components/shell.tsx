@@ -8,6 +8,7 @@ import { useSql, useView } from '@/lib/data.tsx';
 import { pretty } from '@/lib/format.ts';
 import { m, t } from '@/lib/i18n.ts';
 import { linkOf } from '@/lib/insights.ts';
+import { listOf } from '@/lib/pages.ts';
 import { useBloodstat } from '@/lib/session.tsx';
 import { LIVE_SQL } from '@/lib/sql.ts';
 import Activity from 'lucide-react-native/icons/activity';
@@ -19,7 +20,9 @@ import Flag from 'lucide-react-native/icons/flag';
 import FlaskConical from 'lucide-react-native/icons/flask-conical';
 import Filter from 'lucide-react-native/icons/filter';
 import LayoutDashboard from 'lucide-react-native/icons/layout-dashboard';
+import Flame from 'lucide-react-native/icons/flame';
 import Menu from 'lucide-react-native/icons/menu';
+import Plug from 'lucide-react-native/icons/plug';
 import MessageSquare from 'lucide-react-native/icons/message-square';
 import Repeat from 'lucide-react-native/icons/repeat';
 import Settings from 'lucide-react-native/icons/settings';
@@ -43,6 +46,7 @@ const GROUPS: Place[][] = [
     { href: '/trends', title: m('Trends'), icon: TrendingUp },
     { href: '/funnels', title: m('Funnels'), icon: Filter },
     { href: '/retention', title: m('Retention'), icon: Repeat },
+    { href: '/heatmaps', title: m('Heatmaps'), icon: Flame },
     { href: '/replays', title: m('Replays'), icon: CirclePlay },
   ],
   [
@@ -50,7 +54,7 @@ const GROUPS: Place[][] = [
     { href: '/cohorts', title: m('Cohorts'), icon: UsersRound },
   ],
   [
-    { href: '/flags', title: m('Flags'), icon: Flag },
+    { href: '/feature-flags', title: m('Flags'), icon: Flag },
     { href: '/experiments', title: m('Experiments'), icon: FlaskConical },
     { href: '/surveys', title: m('Surveys'), icon: MessageSquare },
   ],
@@ -58,6 +62,7 @@ const GROUPS: Place[][] = [
     { href: '/errors', title: m('Errors'), icon: Bug },
     { href: '/ai', title: m('AI costs'), icon: Sparkles },
     { href: '/sql', title: m('SQL'), icon: Terminal },
+    { href: '/setup', title: m('Set up'), icon: Plug },
     { href: '/settings', title: m('Settings'), icon: Settings },
   ],
 ];
@@ -65,9 +70,9 @@ const GROUPS: Place[][] = [
 /** For whoever may open all tenants. */
 const ADMIN: Place[] = [{ href: '/tenants', title: m('Tenants'), icon: Building2 }];
 
-const BOTTOM = ['/', '/events', '/errors', '/flags'];
+const BOTTOM = ['/', '/events', '/errors', '/feature-flags'];
 
-const isAt = (path: string, href: string): boolean => (href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`));
+const isAt = (path: string, href: string): boolean => listOf(path) === href;
 
 /** These pages are all about events, so the filters of one make sense on the next. */
 const FILTERED = ['/', '/events', '/trends', '/funnels', '/retention', '/ai'];
@@ -86,6 +91,7 @@ function useGo(): (href: string) => void {
 function Places({ onGo }: { onGo: (href: string) => void }) {
   const path = usePathname();
   const ink = useInk();
+  const wide = useWide();
   const { admin } = useBloodstat();
   return (admin ? [ADMIN, ...GROUPS] : GROUPS).map((group, i) => (
     <View key={i} className="gap-0.5">
@@ -94,7 +100,7 @@ function Places({ onGo }: { onGo: (href: string) => void }) {
         return (
           <Pressable
             key={href} accessibilityRole="link" aria-current={here ? 'page' : undefined} onPress={() => onGo(href)}
-            className={`min-h-10 flex-row items-center gap-3 rounded-lg px-3 active:opacity-70 web:hover:bg-nav-on ${here ? 'bg-nav-on' : ''}`}
+            className={`${wide ? 'min-h-9' : 'min-h-11'} flex-row items-center gap-3 rounded-lg px-3 active:opacity-70 web:hover:bg-nav-on ${here ? 'bg-nav-on' : ''}`}
           >
             <Icon size={17} color={here ? ink['nav-on-ink'] : ink['nav-ink']} />
             <Text weight="medium" className={here ? 'text-nav-on-ink' : 'text-nav-ink'}>{t(title)}</Text>
@@ -151,7 +157,7 @@ export function Shell({ children }: { children: ReactNode }) {
     return (
       <View className="flex-1 flex-row bg-background">
         <View className="w-56 bg-nav" style={{ paddingTop: insets.top, paddingLeft: insets.left }}>
-          <ScrollView contentContainerClassName="grow gap-5 px-3 py-6">
+          <ScrollView contentContainerClassName="grow gap-4 px-3 py-5">
             <Mark onGo={go} />
             <Places onGo={go} />
             <View className="mt-auto pt-4"><HereNow /></View>

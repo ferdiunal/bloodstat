@@ -3,7 +3,6 @@ import { Button } from 'panelui-native/components/button';
 import { Text } from 'panelui-native/primitives/text';
 import { useMemo } from 'react';
 import { StatusBadge } from '@/components/answers.tsx';
-import { useClassic } from '@/components/do.tsx';
 import { Row } from '@/components/lists.tsx';
 import { Nothing, Page } from '@/components/page.tsx';
 import { DataTable, type Col } from '@/components/table.tsx';
@@ -11,6 +10,7 @@ import type { Experiment, Page as Answers } from '@/lib/api.ts';
 import { useAsk } from '@/lib/data.tsx';
 import { daysOf, STAGES } from '@/lib/experiments.ts';
 import { t } from '@/lib/i18n.ts';
+import { pageOf } from '@/lib/pages.ts';
 import { useTable } from '@/lib/params.ts';
 
 function Stage({ of: x }: { of: Experiment }) {
@@ -21,9 +21,8 @@ function Stage({ of: x }: { of: Experiment }) {
 export default function Experiments() {
   const state = useTable();
   const router = useRouter();
-  const open = useClassic();
   const answer = useAsk(['experiments'], (api, signal) => api.get<Answers<Experiment>>('experiments/', { limit: 1000 }, signal));
-  const go = (x: Experiment) => router.push(`/experiments/${x.id}` as never);
+  const go = (x: Experiment) => router.push(pageOf('/experiment', x.id) as never);
   const cols = useMemo<Col<Experiment>[]>(() => [
     { id: 'name', title: t('Name'), kind: 'text', first: 'has', main: true, value: (x) => x.name, cell: (x) => <Text size="sm" weight="medium" numberOfLines={1}>{x.name}</Text> },
     { id: 'flag', title: t('Flag'), kind: 'text', width: 220, value: (x) => x.feature_flag_key },
@@ -34,7 +33,7 @@ export default function Experiments() {
     { id: 'end', title: t('Ended'), kind: 'date', width: 150, off: true, value: (x) => x.end_date },
   ], []);
   return (
-    <Page title={t('Experiments')} about={t('Which of two ways works better')} actions={<Button size="sm" variant="outline" onPress={() => open('/experiment')}>{t('New in Bloodstat')}</Button>}>
+    <Page title={t('Experiments')} about={t('Which of two ways works better')} actions={<Button size="sm" onPress={() => router.push('/experiment' as never)}>{t('New experiment')}</Button>}>
       <DataTable<Experiment>
         name="experiments" state={state} cols={cols} of={answer} rows={answer.data?.results} keyOf={(x) => String(x.id)} onOpen={go} search={t('Search experiments')}
         empty={<Nothing title={t('No experiments yet')}>{t('Half of the people see the new way, and you see what they do more often.')}</Nothing>}

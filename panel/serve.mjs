@@ -1,12 +1,12 @@
-// Serves the finished panel under /panel, and passes everything else on to Bloodstat. Because both have the same
-// address then, they share the cookie of the login, and no key has to be kept in the browser.
+// Serves the finished panel, and passes on to Bloodstat what SDKs, programs and the panel itself ask. The pages have the
+// same addresses as Bloodstat's own ones, and take their place. Because both are at one address, they share the cookie
+// of the login, and no key has to be kept in the browser.
 //
-//   node serve.mjs                         http://localhost:8080/panel, for the Bloodstat on port 7777
+//   node serve.mjs                         http://localhost:8080, for the Bloodstat on port 7777
 //   BLOODSTAT_URL=http://10.0.0.5:7777     another Bloodstat
 //   PORT=9000                              another port
 //   HOST=0.0.0.0                           accept connections from outside, not only from this computer
 //
-// Behind Caddy or nginx you don't need this. The README has the lines for them.
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import http from 'node:http';
@@ -14,7 +14,31 @@ import https from 'node:https';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-export const BASE = '/panel';
+/** What Bloodstat answers itself: everything that isn't a page. */
+const BLOODSTAT = /^\/(?:(?:api|v1|flags|decide|e|i|s|batch|capture|track|engage|array|static|_|mcp|health|logout)(?:\/|$)|icon\.svg$|replay\/file$|heatmaps\/places$)/;
+
+/** Whether the panel answers. Everything that changes something goes to Bloodstat, also at the address of a page. */
+export const isPage = (method, pathname) => (method === 'GET' || method === 'HEAD') && !BLOODSTAT.test(pathname);
+
+// The panel was under /panel before, with names of its own for some pages.
+const MOVED = { flags: 'flag', cohorts: 'cohort', experiments: 'experiment', surveys: 'survey', errors: 'error' };
+
+/** Where a page is now that had its address below /panel. */
+export function movedTo(url) {
+  const [pathname, query] = url.split(/\?(.*)/s, 2);
+  // Two of them, or one the other way round, would lead to another website.
+  const rest = pathname.slice('/panel'.length).replace(/^[\\/]+/, '');
+  const [list, id] = rest.split('/');
+  if (id && Object.hasOwn(MOVED, list)) return `/${MOVED[list]}?id=${id}`;
+  return `/${list === 'flags' ? 'feature-flags' : list === 'people' ? 'people' : rest}${query ? `?${query}` : ''}`;
+}
+
+// The pages show what visitors typed, and recordings of whole websites. Even if some of it got through as code, it
+// couldn't run. These are the same rules as on Bloodstat's own pages.
+const RULES = [
+  "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", 'img-src * data: blob:', 'media-src * data: blob:', "font-src 'self' data: https:",
+  "connect-src 'self'", "manifest-src 'self'", "frame-src 'self' about: blob:", "form-action 'self'", "base-uri 'none'", "frame-ancestors 'self'",
+].join('; ');
 
 const KINDS = {
   '.html': 'text/html; charset=utf-8',
@@ -59,11 +83,11 @@ export function pass(req, res, target) {
   req.pipe(to);
 }
 
-/** The file for an address below /panel, or null if the address leads out of the folder. */
+/** The file for an address, or null if the address leads out of the folder. */
 export function fileFor(dir, pathname) {
   let name;
   try {
-    name = decodeURIComponent(pathname.slice(BASE.length));
+    name = decodeURIComponent(pathname);
   } catch {
     return null;
   }
@@ -73,7 +97,6 @@ export function fileFor(dir, pathname) {
 }
 
 async function serveFile(req, res, dir, pathname) {
-  if (req.method !== 'GET' && req.method !== 'HEAD') return res.writeHead(405).end();
   let file = fileFor(dir, pathname);
   let info = file && (await stat(file).catch(() => null));
   if (!info?.isFile()) {
@@ -87,14 +110,14 @@ async function serveFile(req, res, dir, pathname) {
     }
   }
   // Expo puts a hash in the names of what it makes, so those never change.
-  const forever = /\/_expo\/|\/assets\//.test(pathname);
+  const forever = /^\/(_expo|assets)\//.test(pathname);
   res.writeHead(200, {
     'content-type': KINDS[path.extname(file)] ?? 'application/octet-stream',
     'content-length': info.size,
     'cache-control': forever ? 'public, max-age=31536000, immutable' : 'no-cache',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'no-referrer',
-    'content-security-policy': "frame-ancestors 'self'",
+    'content-security-policy': RULES,
   });
   if (req.method === 'HEAD') return res.end();
   createReadStream(file).on('error', () => res.destroy()).pipe(res);
@@ -104,8 +127,9 @@ export function makeServer({ dir, target }) {
   return http.createServer((req, res) => {
     // Not `new URL`, which throws for addresses such as `//`.
     const pathname = req.url.split(/[?#]/, 1)[0];
-    if (pathname === BASE || pathname.startsWith(`${BASE}/`)) return void serveFile(req, res, dir, pathname);
-    pass(req, res, target);
+    if (!isPage(req.method, pathname)) return pass(req, res, target);
+    if (/^\/panel(\/|$)/.test(pathname)) return res.writeHead(301, { location: movedTo(req.url), 'cache-control': 'no-cache' }).end();
+    void serveFile(req, res, dir, pathname);
   });
 }
 
@@ -115,7 +139,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const host = process.env.HOST ?? '127.0.0.1';
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
   const server = makeServer({ dir, target }).listen(port, host, () => {
-    console.log(`\n  The panel is at http://localhost:${port}${BASE}\n  Bloodstat is at ${target.origin}\n`);
+    console.log(`\n  The panel is at http://localhost:${port}\n  Bloodstat is at ${target.origin}\n`);
   });
   // In a container nobody else ends it, and Docker would wait for ten seconds. What is under way may finish.
   for (const signal of ['SIGINT', 'SIGTERM']) {

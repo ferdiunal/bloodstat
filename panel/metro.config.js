@@ -11,8 +11,10 @@ if (process.env.BLOODSTAT_URL) {
   config.server.enhanceMiddleware = (middleware, server) => {
     const next = before ? before(middleware, server) : middleware;
     return (req, res, done) => {
-      if (!/^\/(api\/|login|logout|replay|icon\.svg|_\/)/.test(req.url)) return next(req, res, done);
-      import('./serve.mjs').then(({ pass }) => pass(req, res, target), done);
+      const path = req.url.split(/[?#]/, 1)[0];
+      // These are for the tools of Expo itself.
+      if (/^\/(symbolicate|open-stack-frame|open-url|reset-transform-cache|_expo)(\/|$)/.test(path)) return next(req, res, done);
+      import('./serve.mjs').then(({ isPage, pass }) => (isPage(req.method, path) ? next(req, res, done) : pass(req, res, target)), done);
     };
   };
 }

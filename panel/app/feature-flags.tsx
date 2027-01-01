@@ -1,64 +1,25 @@
 import { useRouter } from 'expo-router';
 import { Button } from 'panelui-native/components/button';
-import { Dialog } from 'panelui-native/components/dialog';
-import { Input } from 'panelui-native/components/input';
-import { Slider } from 'panelui-native/components/slider';
 import { Switch } from 'panelui-native/components/switch';
 import { Text } from 'panelui-native/primitives/text';
-import { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { useMemo } from 'react';
 import { useDo } from '@/components/do.tsx';
-import { useEscape } from '@/components/escape.ts';
 import { Row } from '@/components/lists.tsx';
 import { Nothing, Page } from '@/components/page.tsx';
 import { DataTable, type Col } from '@/components/table.tsx';
 import type { Flag, Page as Answers } from '@/lib/api.ts';
 import { useAsk } from '@/lib/data.tsx';
 import { reachOf, shareOf } from '@/lib/flags.ts';
-import { percent } from '@/lib/format.ts';
 import { t } from '@/lib/i18n.ts';
+import { pageOf } from '@/lib/pages.ts';
 import { useTable } from '@/lib/params.ts';
-
-function NewFlag() {
-  const { busy, act } = useDo();
-  const [open, setOpen] = useState(false);
-  const [key, setKey] = useState('');
-  const [name, setName] = useState('');
-  const [share, setShare] = useState(100);
-  useEscape(open, () => setOpen(false));
-  const fine = /^[\w-]+$/.test(key);
-  const make = async () => {
-    const body = { key, name, active: true, filters: { groups: [{ properties: [], rollout_percentage: share }] } };
-    if (!(await act((api) => api.post('feature_flags/', body), t('{flag} is there', { flag: key })))) return;
-    setOpen(false); setKey(''); setName(''); setShare(100);
-  };
-  return (
-    <>
-      <Button size="sm" onPress={() => setOpen(true)}>{t('New flag')}</Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <Dialog.Content closeLabel={t('Close')}>
-          <Dialog.Title>{t('New flag')}</Dialog.Title>
-          <View className="gap-4">
-            <Input label={t('Key, the name in your code')} placeholder="new-checkout" value={key} onChangeText={setKey} autoCapitalize="none" autoCorrect={false} errorMessage={key && !fine ? t('Letters, digits, - and _ only') : undefined} />
-            <Input label={t('What it does')} value={name} onChangeText={setName} />
-            <Slider label={t('Who gets it')} min={0} max={100} step={1} value={share} onValueChange={setShare} showValue formatValue={(v) => t('{share} of people', { share: percent(v / 100) })} />
-          </View>
-          <Dialog.Footer>
-            <Button variant="outline" onPress={() => setOpen(false)}>{t('Cancel')}</Button>
-            <Button loading={busy} disabled={!fine} onPress={() => void make()}>{t('Make it')}</Button>
-          </Dialog.Footer>
-        </Dialog.Content>
-      </Dialog>
-    </>
-  );
-}
 
 export default function Flags() {
   const state = useTable();
   const router = useRouter();
   const { busy, act } = useDo();
   const flags = useAsk(['flags'], (api, signal) => api.get<Answers<Flag>>('feature_flags/', { limit: 1000 }, signal));
-  const go = (x: Flag) => router.push(`/flags/${x.id}` as never);
+  const go = (x: Flag) => router.push(pageOf('/flag', x.id) as never);
   const turn = (x: Flag) => (
     <Switch
       value={x.active} disabled={busy} accessibilityLabel={t('{flag} is on', { flag: x.key })}
@@ -76,7 +37,7 @@ export default function Flags() {
     { id: 'on', title: t('On'), kind: 'yes', width: 90, right: true, control: true, value: (x) => x.active, cell: turn },
   ], [busy]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Page title={t('Flags')} about={t('Turn parts of your app on and off without a release')} actions={<NewFlag />}>
+    <Page title={t('Flags')} about={t('Turn parts of your app on and off without a release')} actions={<Button size="sm" onPress={() => router.push('/flag' as never)}>{t('New flag')}</Button>}>
       <DataTable<Flag>
         name="flags" state={state} cols={cols} of={flags} rows={flags.data?.results} keyOf={(x) => String(x.id)} onOpen={go} search={t('Search flags')}
         empty={<Nothing title={t('No flags yet')}>{t('Your app asks for a flag by its key, and you decide here who gets it.')}</Nothing>}

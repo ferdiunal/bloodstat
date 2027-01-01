@@ -23,5 +23,5 @@ test('a name has something in it', () => {
 });
 
 test('a login link leads to the panel', () => {
-  assert.equal(loginLink('https://stats.example.com', 'key_a&b'), 'https://stats.example.com/login?key=key_a%26b&next=/panel');
+  assert.equal(loginLink('https://stats.example.com', 'key_a&b'), 'https://stats.example.com/login?key=key_a%26b&next=/');
 });

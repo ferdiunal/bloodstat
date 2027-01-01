@@ -2,7 +2,7 @@
 import { Badge } from 'panelui-native/components/badge';
 import { Text } from 'panelui-native/primitives/text';
 import { useMemo } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { dayName, eventName, length, percent, pointName, pretty, show } from '@/lib/format.ts';
 import { t } from '@/lib/i18n.ts';
 import { averageRetention, type Every, type FunnelPart, type Interval, type KeptRow, type Line } from '@/lib/insights.ts';
@@ -114,7 +114,8 @@ export function bestLook(t: Table): Look {
   return first.length === 2 && t.rows.length <= 30 ? 'bars' : 'table';
 }
 
-export function TableView({ table, rows = 100 }: { table: Table; rows?: number }) {
+/** `onOpen` is for a table where each row leads somewhere. */
+export function TableView({ table, rows = 100, onOpen }: { table: Table; rows?: number; onOpen?: (row: number) => void }) {
   const widths = table.columns.map((c, i) => Math.max(90, Math.min(320, 24 + 8 * Math.max(c.length, ...table.rows.slice(0, 50).map((r) => show(r[i]).length)))));
   const right = table.columns.map((_, i) => table.rows.length > 0 && table.rows.every((r) => r[i] === null || typeof r[i] === 'number'));
   return (
@@ -123,15 +124,16 @@ export function TableView({ table, rows = 100 }: { table: Table; rows?: number }
         <View className="flex-row border-b border-border">
           {table.columns.map((c, i) => <Text key={i} size="sm" weight="semibold" numberOfLines={1} className={`grow px-2 py-2 ${right[i] ? 'text-right' : ''}`} style={{ width: widths[i] }}>{c}</Text>)}
         </View>
-        {table.rows.slice(0, rows).map((r, k) => (
-          <View key={k} className="flex-row border-b border-border">
-            {r.map((v, i) => (
-              <Text key={i} size="sm" selectable numberOfLines={2} muted={v === null} className={`grow px-2 py-2 ${right[i] ? 'text-right tabular-nums' : ''}`} style={{ width: widths[i] }}>
+        {table.rows.slice(0, rows).map((r, k) => {
+          const cells = r.map((v, i) => (
+              <Text key={i} size="sm" selectable={!onOpen} numberOfLines={2} muted={v === null} className={`grow px-2 py-2 ${right[i] ? 'text-right tabular-nums' : ''}`} style={{ width: widths[i] }}>
                 {v === null ? t('none') : show(v)}
               </Text>
-            ))}
-          </View>
-        ))}
+          ));
+          return onOpen
+            ? <Pressable key={k} accessibilityRole="link" onPress={() => onOpen(k)} className="flex-row border-b border-border active:opacity-60 web:hover:bg-muted">{cells}</Pressable>
+            : <View key={k} className="flex-row border-b border-border">{cells}</View>;
+        })}
       </View>
     </ScrollView>
   );

@@ -2,7 +2,7 @@
 #
 #   docker compose up -d
 #
-# The panel is at http://localhost:8080/panel then, and Bloodstat itself at http://localhost:8080.
+# The panel is at http://localhost:8080 then. SDKs, the API and your coding agent have the same address.
 name: bloodstat
 
 services:

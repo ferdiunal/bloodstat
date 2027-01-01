@@ -33,7 +33,7 @@ export default function Sql() {
   const [last, setLast] = useState(asked);
   // Another link to this page while it is open.
   if (asked !== last) { setLast(asked); if (asked) setText(asked); }
-  const [look, setLook] = useState<Look | null>(null);
+  const [look, setLook] = useState<Look | null>(LOOK_NAMES.find((x) => x.id === one('as'))?.id ?? null);
   const answer = useSql(asked, { enabled: asked !== '', keep: false });
   const ask = (sql: string) => {
     setLook(null);

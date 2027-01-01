@@ -1,16 +1,20 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { Button } from 'panelui-native/components/button';
 import { CodeBlock } from 'panelui-native/components/code-block';
 import { Text } from 'panelui-native/primitives/text';
 import { View } from 'react-native';
 import { StatusBadge, stepName } from '@/components/answers.tsx';
 import { Sure, useDo } from '@/components/do.tsx';
-import { Answer, Nothing, Page, Section, useWide } from '@/components/page.tsx';
+import { ExperimentForm } from '@/components/experimentform.tsx';
+import { Bars, Row } from '@/components/lists.tsx';
+import { Answer, Beside, Gone, isGone, Nothing, Page, Section } from '@/components/page.tsx';
 import type { Arm, Experiment, Metric, Outcome } from '@/lib/api.ts';
 import { useAsk } from '@/lib/data.tsx';
 import { daysOf, liftOf, MOVES, reach, STAGES, valueOf } from '@/lib/experiments.ts';
 import { counted, percent, pretty } from '@/lib/format.ts';
 import { m, t } from '@/lib/i18n.ts';
+import { pageOf } from '@/lib/pages.ts';
+import { useParams } from '@/lib/params.ts';
 
 const signed = (x: number): string => `${x > 0 ? '+' : ''}${percent(x)}`;
 
@@ -80,17 +84,30 @@ function Results({ id, metrics }: { id: number; metrics: Metric[] }) {
   );
 }
 
-export default function ExperimentPage() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const wide = useWide();
+/** What an experiment that hasn't started will look at. */
+function Plan({ of: e }: { of: Experiment }) {
+  return (
+    <>
+      <Section><Nothing title={t("It hasn't started")}>{t('Put the flag in your app, and press Start. From then on people get one of the variants, and always the same one.')}</Nothing></Section>
+      <Section title={t('What people should do more')}>
+        <View>{e.metrics.map((x, i) => <Row key={i} title={stepName(x.name ?? t('Goal {n}', { n: i + 1 }))} about={x.metric_type === 'funnel' ? t('Part of the people who did it') : t('For each person')} last={i === e.metrics.length - 1} />)}</View>
+      </Section>
+    </>
+  );
+}
+
+function Show({ id }: { id: string }) {
+  const router = useRouter();
   const { act } = useDo();
-  const answer = useAsk(['experiment', id], (api, signal) => api.get<Experiment>(`experiments/${id}/`, undefined, signal));
+  const answer = useAsk(['experiment', id], (api, signal) => api.get<Experiment>(`experiments/${encodeURIComponent(id)}/`, undefined, signal), { keep: false });
+  const back = { title: t('Experiments'), href: '/experiments' };
+  if (isGone(answer.error)) return <Gone title={t("This experiment isn't here")} back={back} />;
   const x = answer.data;
   const days = x ? daysOf(x, Date.now()) : null;
   const variants = x?.parameters.feature_flag_variants ?? [];
   return (
     <Page
-      title={x?.name ?? t('Experiment')} back={{ title: t('Experiments'), href: '/experiments' }}
+      title={x?.name ?? t('Experiment')} back={back}
       about={x ? [t(STAGES[x.status]?.name ?? x.status), days === null ? '' : x.end_date ? counted(days, m('{n} day'), m('{n} days')) : counted(days, m('{n} day so far'), m('{n} days so far'))].filter(Boolean).join(', ') : ' '}
       actions={x ? (
         <View className="flex-row flex-wrap gap-2">
@@ -99,19 +116,27 @@ export default function ExperimentPage() {
               {t('The results stay as they are, and nobody new takes part.')}
             </Sure>
           ) : <Button key={next.move} size="sm" variant={next.move === 'pause' ? 'outline' : 'primary'} onPress={() => void act((api) => api.post(`experiments/${x.id}/${next.move}/`))}>{t(next.title)}</Button>))}
+          {x.status === 'stopped' || x.status === 'complete' ? (
+            <Sure button={t('Start over')} title={t('Start this experiment over?')} yes={t('Start over')} onYes={() => act((api) => api.post(`experiments/${x.id}/reset/`), t('It is as if it had never started'))}>
+              {t('Its results go, and you can press Start again. The events stay.')}
+            </Sure>
+          ) : null}
+          <Sure
+            button={t('Delete')} title={t('Delete {name}?', { name: x.name })} yes={t('Delete it')}
+            onYes={async () => { const ok = await act((api) => api.remove(`experiments/${x.id}/`), t('{name} is deleted', { name: x.name }), x.id); if (ok) router.dismissTo('/experiments' as never); return ok; }}
+          >{t('Its flag stays.')}</Sure>
         </View>
       ) : null}
     >
       <Answer of={answer} height={400}>
         {(e) => (
-          <View className={wide ? 'flex-row items-start gap-4' : 'gap-4'}>
-            <View className={wide ? 'min-w-0 flex-1' : ''}>
-              {e.status === 'draft' ? (
-                <Section><Nothing title={t("It hasn't started")}>{t('Put the flag in your app, and press Start. From then on people get one of the variants, and always the same one.')}</Nothing></Section>
-              ) : e.metrics.length ? <Results id={e.id} metrics={e.metrics} /> : <Section><Nothing title={t('It has no goal')} /></Section>}
-            </View>
-            <View className={wide ? 'w-96 gap-4' : 'gap-4'}>
+          <Beside width={384} side={(
+            <>
               <Section title={t('In your code')}><CodeBlock language="js" code={`const variant =\n  posthog.getFeatureFlag('${e.feature_flag_key}')`} /></Section>
+              <Section title={t('Variants')}>
+                <Bars bars={variants.map((v) => ({ id: v.key, name: v.key, about: v.name, value: v.rollout_percentage, shown: percent(v.rollout_percentage / 100) }))} />
+                {e.feature_flag ? <Button size="sm" variant="outline" className="self-start" onPress={() => router.push(pageOf('/flag', e.feature_flag!.id) as never)}>{t('Open the flag {flag}', { flag: e.feature_flag_key })}</Button> : null}
+              </Section>
               {e.status !== 'draft' && variants.length ? (
                 <Section title={t('Give everybody one variant')} about={e.end_date ? undefined : t('This ends the experiment.')}>
                   <View className="flex-row flex-wrap gap-2">
@@ -126,10 +151,17 @@ export default function ExperimentPage() {
                   </View>
                 </Section>
               ) : null}
-            </View>
-          </View>
+            </>
+          )}>
+            {e.status === 'draft' ? <Plan of={e} /> : e.metrics.length ? <Results id={e.id} metrics={e.metrics} /> : <Section><Nothing title={t('It has no goal')} /></Section>}
+          </Beside>
         )}
       </Answer>
     </Page>
   );
+}
+
+export default function ExperimentPage() {
+  const id = useParams().one('id');
+  return id ? <Show key={id} id={id} /> : <ExperimentForm />;
 }

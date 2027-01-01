@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { useSql } from '@/lib/data.tsx';
 import { ago, counted, keyName, show, valueName } from '@/lib/format.ts';
 import { m, t } from '@/lib/i18n.ts';
+import { pageOf } from '@/lib/pages.ts';
 import { useTable } from '@/lib/params.ts';
 import { useBloodstat } from '@/lib/session.tsx';
 import type { Field } from '@/lib/table.ts';
@@ -64,7 +65,7 @@ export function PeopleTable({ name, only = '', empty }: { name: string; only?: s
     ...f, width: 180, right: f.kind === 'number',
     cell: (p) => { const v = p.more[more.indexOf(f.id)]; return v === null || v === undefined || v === '' ? <Text size="sm" muted>–</Text> : <Text size="sm" numberOfLines={1}>{typeof v === 'string' ? valueName(f.id, v) : show(v)}</Text>; },
   });
-  const open = (p: PersonLine) => router.push(`/people/${p.id}` as never);
+  const open = (p: PersonLine) => router.push(pageOf('/person', p.distinctId) as never);
   return (
     <DataTable<PersonLine>
       name={name} state={state} cols={cols} more={fields} colOf={colOf} onColumns={setIds} of={list} rows={people} served={{ total: count.data ? Number(count.data.rows[0]?.[0] ?? 0) : undefined }}

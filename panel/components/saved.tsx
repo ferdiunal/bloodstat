@@ -40,7 +40,7 @@ export function SavedCard({ chart, onOpen }: { chart: SavedChart; onOpen: (href:
         <View className="flex-row">
           {href ? <Button size="sm" variant="ghost" onPress={() => onOpen(href)}>{t('Edit')}</Button> : null}
           <Sure button={t('Remove')} variant="ghost" title={t('Remove “{chart}”?', { chart: chart.name })} yes={t('Remove')} onYes={() => act((api) => api.remove(`insights/${chart.id}/`))}>
-            {t("It goes from Bloodstat's own overview too. The events stay.")}
+            {t('It goes from the overview for everybody. The events stay.')}
           </Sure>
         </View>
       )}
@@ -50,7 +50,7 @@ export function SavedCard({ chart, onOpen }: { chart: SavedChart; onOpen: (href:
   );
 }
 
-/** The charts that somebody put on the overview, here or on Bloodstat's own pages. */
+/** The charts that somebody put on the overview. */
 export function useSaved(): SavedChart[] {
   return useAsk(['insights'], (api, signal) => api.get<Answers<SavedChart>>('insights/', { limit: 50 }, signal)).data?.results ?? [];
 }
