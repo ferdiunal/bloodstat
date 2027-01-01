@@ -127,6 +127,7 @@ Bloodstat's API uses the same addresses as PostHog's API. Use [PostHog's API ref
 - [Switch from PostHog step by step](docs/switch.md)
 - [Connect an AI agent](docs/ai-agents.md)
 - [See your own code in errors](docs/source-maps.md)
+- [Use the panel on your phone and in the browser](panel/README.md)
 - [Use SQL and the API](docs/api.md)
 - [See how Bloodstat works](docs/how-it-works.md)
 - [Build Bloodstat yourself](docs/build.md)

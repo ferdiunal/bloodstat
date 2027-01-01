@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "Bloodstat",
+    "slug": "bloodstat-panel",
+    "version": "0.1.0",
+    "orientation": "default",
+    "scheme": "bloodstat",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.bloodstat.panel"
+    },
+    "android": {
+      "package": "app.bloodstat.panel",
+      "edgeToEdgeEnabled": true,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#2b0b2e"
+      }
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": ["expo-router", "expo-font", "expo-secure-store", "expo-web-browser"],
+    "experiments": {
+      "typedRoutes": true,
+      "baseUrl": "/panel"
+    }
+  }
+}

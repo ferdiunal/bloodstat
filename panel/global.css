@@ -1,0 +1,129 @@
+@import 'tailwindcss';
+@import 'uniwind';
+@import 'panelui-native/theme.css';
+
+/* Tailwind only makes the classes that it can see, and PanelUI's are in its package. */
+@source './node_modules/panelui-native/src';
+
+@theme {
+  --font-normal: Gabarito_400Regular;
+  --font-medium: Gabarito_500Medium;
+  --font-semibold: Gabarito_600SemiBold;
+  --font-bold: Gabarito_700Bold;
+}
+
+/* The colours of Bloodstat's own pages, from ../web/app.css, in the places that PanelUI has for them. The series of a
+   chart were checked on these backgrounds for people who see colours differently. */
+@layer theme {
+  :root {
+    @variant light {
+      --color-background: #ece8f3;
+      --color-foreground: #2b0b2e;
+      --color-card: #f8f6fc;
+      --color-card-foreground: #2b0b2e;
+      --color-popover: #fdfcff;
+      --color-popover-foreground: #2b0b2e;
+      --color-overlay: #fdfcff;
+      --color-overlay-foreground: #2b0b2e;
+      --color-inset: rgba(43, 11, 46, 0.035);
+      --color-primary: #c8102e;
+      --color-primary-foreground: #ffffff;
+      --color-secondary: rgba(43, 11, 46, 0.07);
+      --color-secondary-foreground: #2b0b2e;
+      --color-muted: rgba(43, 11, 46, 0.07);
+      --color-muted-foreground: #6b5a7d;
+      --color-accent: rgba(43, 11, 46, 0.07);
+      --color-accent-foreground: #2b0b2e;
+      --color-destructive: #c8102e;
+      --color-destructive-foreground: #a50d26;
+      --color-destructive-solid-foreground: #ffffff;
+      --color-success: #1d7a4c;
+      --color-success-foreground: #17663f;
+      --color-success-solid-foreground: #ffffff;
+      --color-border: #d9d2e5;
+      --color-input: #cbc1da;
+      --color-ring: #9a7be0;
+      --color-surface: #e4deee;
+      --color-surface-secondary: #ddd5e9;
+      --color-surface-tertiary: #d3cbe0;
+      --color-skeleton: rgba(43, 11, 46, 0.1);
+      --color-chart-1: #c8102e;
+      --color-chart-2: #6f4fd0;
+      --color-chart-3: #068a72;
+      --color-chart-4: #b06a00;
+      --color-chart-5: #2b72c9;
+      --color-nav: #2b0b2e;
+      --color-nav-ink: #d9cde6;
+      --color-nav-on: #43204a;
+      --color-nav-on-ink: #ffffff;
+    }
+
+    @variant dark {
+      --color-background: #1f0c26;
+      --color-foreground: #f1eaf7;
+      --color-card: #2c1535;
+      --color-card-foreground: #f1eaf7;
+      --color-popover: #442653;
+      --color-popover-foreground: #f1eaf7;
+      --color-overlay: #371d42;
+      --color-overlay-foreground: #f1eaf7;
+      --color-inset: rgba(0, 0, 0, 0.2);
+      --color-primary: #d8183a;
+      --color-primary-foreground: #ffffff;
+      --color-secondary: rgba(241, 234, 247, 0.09);
+      --color-secondary-foreground: #f1eaf7;
+      --color-muted: rgba(241, 234, 247, 0.09);
+      --color-muted-foreground: #b19fc2;
+      --color-accent: rgba(241, 234, 247, 0.09);
+      --color-accent-foreground: #f1eaf7;
+      --color-destructive: #d8183a;
+      --color-destructive-foreground: #ff6f88;
+      --color-destructive-solid-foreground: #ffffff;
+      --color-success: #2f9d68;
+      --color-success-foreground: #5fce97;
+      --color-success-solid-foreground: #0d1f16;
+      --color-border: #452a52;
+      --color-input: #563666;
+      --color-ring: #9a7be0;
+      --color-surface: #261130;
+      --color-surface-secondary: #341a3f;
+      --color-surface-tertiary: #3d2149;
+      --color-skeleton: rgba(241, 234, 247, 0.12);
+      --color-chart-1: #d8183a;
+      --color-chart-2: #9a7be0;
+      --color-chart-3: #1f9c89;
+      --color-chart-4: #c08522;
+      --color-chart-5: #4d8fe0;
+      --color-nav: #150619;
+      --color-nav-ink: #c9b9d8;
+      --color-nav-on: #34183f;
+      --color-nav-on-ink: #ffffff;
+    }
+
+    /* Every theme needs every name, so PanelUI's other looks get a side of their own. */
+    @variant moon {
+      --color-nav: #f5f6f6;
+      --color-nav-ink: #6b6f76;
+      --color-nav-on: #e4e6f7;
+      --color-nav-on-ink: #08090a;
+    }
+    @variant moon-dark {
+      --color-nav: #0f1011;
+      --color-nav-ink: #8a8f98;
+      --color-nav-on: #1f2130;
+      --color-nav-on-ink: #f7f8f8;
+    }
+    @variant grass {
+      --color-nav: #f8f9fa;
+      --color-nav-ink: #707070;
+      --color-nav-on: #dff4ea;
+      --color-nav-on-ink: #171717;
+    }
+    @variant grass-dark {
+      --color-nav: #171717;
+      --color-nav-ink: #8f8f8f;
+      --color-nav-on: #21372d;
+      --color-nav-on-ink: #ededed;
+    }
+  }
+}

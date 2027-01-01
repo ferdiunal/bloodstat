@@ -1,0 +1,173 @@
+// Talks to Bloodstat's API, which has the same addresses and fields as PostHog's.
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+export interface Table { columns: string[]; rows: unknown[][]; more: boolean; read: number; seconds: number }
+
+export interface Project { name: string; timezone: string; api_token: string; ingested_event: boolean }
+
+export interface Flag {
+  id: number; key: string; name: string; active: boolean; created_at: string; creation_context: string;
+  filters: {
+    groups?: { properties?: { key: string; type?: string; operator?: string; value?: unknown }[]; rollout_percentage?: number | null; variant?: string | null }[];
+    multivariate?: { variants: Variant[] } | null;
+  };
+}
+export interface Variant { key: string; name?: string; rollout_percentage: number }
+
+export interface Metric { kind: string; metric_type: string; name?: string }
+export interface Experiment {
+  id: number; name: string; description: string; status: string; start_date: string | null; end_date: string | null;
+  feature_flag_key: string; parameters: { feature_flag_variants?: Variant[] }; metrics: Metric[];
+}
+export interface Arm {
+  key: string; number_of_samples: number; sum: number; step_counts: number[] | null; validation_failures: string[];
+  chance_to_win?: number | null; credible_interval?: [number, number] | null; significant?: boolean;
+}
+export interface Outcome { baseline: Arm; variant_results: Arm[]; excluded_multiple_variants: number }
+
+export interface Survey {
+  id: string; name: string; description: string; start_date: string | null; end_date: string | null;
+  questions: { id: string; type: string; question: string }[]; conditions: { url?: string } | null;
+}
+export interface SurveyStats {
+  stats: Record<string, { total_count: number; unique_persons: number } | undefined>;
+  rates: { response_rate: number; dismissal_rate: number };
+  per_question_stats?: {
+    question_id: string; question_text: string; question_type: string; response_count: number;
+    distribution: Record<string, number>; average: number | null;
+  }[];
+}
+export interface SurveyAnswer {
+  uuid: string; distinct_id: string; session_id: string | null; submitted_at: string;
+  answers: { question_id: string; question_text: string; question_type: string; answer: string | string[] | null }[];
+}
+
+export interface Cohort { id: number; name: string; description: string; count: number | null; is_static: boolean; created_at: string }
+
+export interface Person {
+  id: number; uuid: string; name: string; distinct_ids: string[]; properties: Record<string, unknown>;
+  created_at: string | null; last_seen_at: string | null;
+}
+
+export type IssueStatus = 'active' | 'resolved' | 'suppressed';
+export interface Issue {
+  id: string; fingerprint: string; status: IssueStatus; name: string | null; description: string | null;
+  first_seen: string; last_seen: string; occurrences: number; users: number; source: string | null;
+}
+
+export interface Recording {
+  id: string; distinct_id: string; recording_duration: number; start_time: string; click_count: number;
+  keypress_count: number; console_error_count: number; start_url: string | null; ongoing: boolean;
+  person: { id: number | null; name: string } | null;
+}
+
+export interface EventDetail {
+  id: string; event: string; distinct_id: string; timestamp: string; properties: Record<string, unknown>;
+}
+
+/** A chart on the overview. `source` is there if it is one in SQL. */
+export interface SavedQuery {
+  kind: string; source?: { kind: string; query: string }; display?: string; interval?: string; bloodstat_page?: string;
+  series?: { event?: string | null; math?: string; properties?: { key: string; value?: unknown }[] }[];
+  dateRange?: { date_from?: string | null }; breakdownFilter?: { breakdown?: unknown };
+  funnelsFilter?: { funnelWindowInterval?: number; funnelWindowIntervalUnit?: string };
+  retentionFilter?: { period?: string; targetEntity?: { id?: string }; returningEntity?: { id?: string } };
+}
+export interface Saved { id: number; name: string; query: SavedQuery }
+
+export interface Page<T> { count?: number; next: string | null; results: T[] }
+
+type Query = Record<string, string | number | boolean | undefined>;
+
+const PROJECT = '/api/projects/1/';
+
+function search(query: Query = {}): string {
+  const parts = Object.entries(query).filter(([, v]) => v !== undefined && v !== '');
+  return parts.length ? `?${parts.map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')}` : '';
+}
+
+/**
+ * In a browser the panel has the same address as Bloodstat, so `base` is empty and the cookie of the login says who asks.
+ * On a phone there is a `key` instead.
+ */
+export class Api {
+  readonly base: string;
+  private readonly key: string | null;
+  private readonly onRefused: () => void;
+
+  constructor(base: string, key: string | null, onRefused: () => void = () => {}) {
+    this.base = base;
+    this.key = key;
+    this.onRefused = onRefused;
+  }
+
+  async send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (this.key) headers.Authorization = `Bearer ${this.key}`;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    let r: Response;
+    try {
+      r = await fetch(this.base + path, {
+        method, headers, signal,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        credentials: this.key ? 'omit' : 'same-origin',
+      });
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      throw new ApiError("Bloodstat doesn't answer. Is it running, and are you online?", 0);
+    }
+    if (r.status === 204) return undefined as T;
+    const text = await r.text();
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new ApiError(`There is something else than Bloodstat at ${this.base || 'this address'}.`, r.ok ? 404 : r.status);
+    }
+    if (r.ok) return json as T;
+    if (r.status === 401) this.onRefused();
+    const detail = (json as { detail?: unknown }).detail;
+    throw new ApiError(typeof detail === 'string' ? detail : `Bloodstat answered with ${r.status}.`, r.status);
+  }
+
+  get = <T,>(path: string, query?: Query, signal?: AbortSignal) => this.send<T>('GET', `${PROJECT}${path}${search(query)}`, undefined, signal);
+  post = <T,>(path: string, body: unknown = {}, signal?: AbortSignal) => this.send<T>('POST', PROJECT + path, body, signal);
+  patch = <T,>(path: string, body: unknown) => this.send<T>('PATCH', PROJECT + path, body);
+  remove = (path: string) => this.send<void>('DELETE', PROJECT + path);
+
+  /** Answers a question in SQL. */
+  async sql(sql: string, signal?: AbortSignal): Promise<Table> {
+    const r = await this.post<{ columns: string[]; results: unknown[][]; hasMore: boolean; events_read: number; seconds: number }>(
+      'query/', { query: { kind: 'HogQLQuery', query: sql } }, signal);
+    return { columns: r.columns, rows: r.results, more: r.hasMore, read: r.events_read, seconds: r.seconds };
+  }
+
+  /** Answers a funnel, a retention table, a trend or an experiment. */
+  async insight<T>(query: object, signal?: AbortSignal): Promise<T> {
+    return (await this.post<{ results: T }>('query/', { query }, signal)).results;
+  }
+
+  outcome = (id: number, metric: Metric, signal?: AbortSignal) =>
+    this.post<Outcome>('query/', { query: { kind: 'ExperimentQuery', experiment_id: id, metric } }, signal);
+}
+
+/** What somebody typed or pasted as the address, which may be the whole link that Bloodstat prints when it starts:
+ *  `http://localhost:7777/login?key=key_…`. Null if it can't be an address. */
+export function readAddress(text: string): { base: string; key: string | null } | null {
+  const given = text.trim();
+  if (!given) return null;
+  const local = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1)/.test(given);
+  const full = /^https?:\/\//i.test(given) ? given : /^[a-z][a-z\d+.-]*:\/\//i.test(given) ? '' : `${local ? 'http' : 'https'}://${given}`;
+  const m = /^(https?):\/\/((?:\[[\da-f:.]+\]|[\p{L}\d.-]+)(?::\d{1,5})?)(?:\/[^?#\s]*)?(\?[^#\s]*)?(?:#|$)/iu.exec(full);
+  if (!m) return null;
+  const key = /[?&](?:key|personal_api_key)=([^&]+)/.exec(m[3] ?? '');
+  return { base: `${m[1]!.toLowerCase()}://${m[2]}`, key: key ? decodeURIComponent(key[1]!) : null };
+}
