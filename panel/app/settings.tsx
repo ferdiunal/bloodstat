@@ -44,7 +44,7 @@ export default function SettingsPage() {
           <Segments of={FAMILIES} value={family.id} onPick={setFamily} label={t('Colours')} width={300} />
         </Section>
         <Section title="Bloodstat">
-          <Facts of={[[t('Address'), address], [t('Project'), project.name], [t('Time zone'), project.timezone], [t('Token for your site'), project.api_token]]} />
+          <Facts of={[[t('Address'), address], [t('Project'), project.name], ...(project.tenant_id ? [[t('Tenant ID'), project.tenant_id] as [string, string]] : []), [t('Time zone'), project.timezone], [t('Token for your site'), project.api_token]]} />
           <View className="flex-row flex-wrap gap-2">
             <Button size="sm" variant="outline" onPress={() => void Clipboard.setStringAsync(project.api_token).then(() => toast.show({ variant: 'success', label: t('The token is copied') }))}>{t('Copy the token')}</Button>
             <Sure button={t('Sign out')} title={t('Sign out?')} yes={t('Sign out')} harmless onYes={async () => { await signOut(); return true; }}>{t('You need the key to come back.')}</Sure>

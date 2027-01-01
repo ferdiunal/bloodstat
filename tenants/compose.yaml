@@ -1,0 +1,41 @@
+# Bloodstat for many tenants, and the panel. In this folder:
+#
+#   echo "TENANTS_KEY=$(openssl rand -hex 32)" > .env
+#   docker compose up -d
+#
+# It has the same names as ../panel/compose.yaml. If that one runs, this takes its place, and goes on with its data.
+name: bloodstat
+
+services:
+  bloodstat:
+    image: bloodstat-tenants
+    build: .
+    restart: unless-stopped
+    # Every Bloodstat saves what it has before it ends.
+    stop_grace_period: 30s
+    environment:
+      TENANTS_KEY: ${TENANTS_KEY:?Put it in the file .env. The first lines of compose.yaml show how}
+      # For the main Bloodstat. Every tenant has a key of its own.
+      BLOODSTAT_KEY: ${BLOODSTAT_KEY:-}
+      IDLE_MINUTES: ${IDLE_MINUTES:-15}
+      KEEP_DAYS: ${KEEP_DAYS:-0}
+      # Where days begin, such as Europe/Istanbul.
+      TZ: ${TZ:-UTC}
+    volumes:
+      - data:/data
+
+  panel:
+    image: bloodstat-panel
+    build: ../panel
+    restart: unless-stopped
+    depends_on:
+      - bloodstat
+    environment:
+      BLOODSTAT_URL: http://bloodstat:7777
+    ports:
+      # Only this computer gets in, such as a web server with a certificate. PANEL_ADDRESS=0.0.0.0:8080 lets everybody in.
+      - "${PANEL_ADDRESS:-127.0.0.1:8080}:8080"
+
+volumes:
+  data:
+    name: bloodstat

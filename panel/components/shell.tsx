@@ -8,6 +8,7 @@ import { useSql, useView } from '@/lib/data.tsx';
 import { pretty } from '@/lib/format.ts';
 import { m, t } from '@/lib/i18n.ts';
 import { linkOf } from '@/lib/insights.ts';
+import { useBloodstat } from '@/lib/session.tsx';
 import { LIVE_SQL } from '@/lib/sql.ts';
 import Activity from 'lucide-react-native/icons/activity';
 import Bug from 'lucide-react-native/icons/bug';
@@ -99,10 +100,14 @@ function Places({ onGo }: { onGo: (href: string) => void }) {
 }
 
 function Mark() {
+  const { project } = useBloodstat();
   return (
     <View className="flex-row items-center gap-2.5 px-3">
       <Image source={require('../assets/mark.png')} style={{ width: 28, height: 28 }} accessibilityIgnoresInvertColors />
-      <Text size="xl" weight="bold" className="text-nav-on-ink">Bloodstat</Text>
+      <View className="min-w-0 flex-1">
+        <Text size="xl" weight="bold" className="text-nav-on-ink">Bloodstat</Text>
+        {project.tenant_id ? <Text size="sm" numberOfLines={1} className="text-nav-ink">{project.name}</Text> : null}
+      </View>
     </View>
   );
 }

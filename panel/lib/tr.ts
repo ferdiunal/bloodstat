@@ -20,7 +20,7 @@ export const TR: Record<string, string> = {
   'The key is missing. It starts with key_.': 'Anahtar eksik. key_ ile başlar.',
 
   // Settings
-  'Look': 'Görünüm', 'Like the device': 'Cihaz gibi', 'Light': 'Açık', 'Dark': 'Koyu', 'Colours': 'Renkler', 'Project': 'Proje', 'Time zone': 'Saat dilimi', 'Token for your site': 'Siten için belirteç',
+  'Look': 'Görünüm', 'Like the device': 'Cihaz gibi', 'Light': 'Açık', 'Dark': 'Koyu', 'Colours': 'Renkler', 'Project': 'Proje', 'Tenant ID': 'Tenant kimliği', 'Time zone': 'Saat dilimi', 'Token for your site': 'Siten için belirteç',
   'The token is copied': 'Belirteç kopyalandı', 'Copy the token': 'Belirteci kopyala', 'Sign out': 'Çıkış yap', 'Sign out?': 'Çıkış yapılsın mı?', 'You need the key to come back.': 'Geri dönmek için anahtar gerekir.',
   'More in Bloodstat': "Bloodstat'ta dahası", 'Set up': 'Kurulum', 'The code for your site, and the keys': 'Siten için kod ve anahtarlar', 'Heatmaps': 'Isı haritaları', 'Where people click and how far they scroll': 'Nereye tıklanıyor, ne kadar aşağı iniliyor',
   "Bloodstat's own pages": "Bloodstat'ın kendi sayfaları", 'With forms to make cohorts, experiments and surveys': 'Kohort, deney ve anket oluşturma formları burada',

@@ -13,7 +13,8 @@ export class ApiError extends Error {
 
 export interface Table { columns: string[]; rows: unknown[][]; more: boolean; read: number; seconds: number }
 
-export interface Project { name: string; timezone: string; api_token: string; ingested_event: boolean }
+/** `tenant_id` is only there when one server has many tenants. See ../../tenants. */
+export interface Project { name: string; timezone: string; api_token: string; ingested_event: boolean; tenant_id?: string }
 
 export interface Flag {
   id: number; key: string; name: string; active: boolean; created_at: string; creation_context: string;

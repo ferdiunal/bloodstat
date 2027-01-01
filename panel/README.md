@@ -90,6 +90,8 @@ docker run -d --restart always --network host -e HOST=127.0.0.1 -e BLOODSTAT_URL
 
 The image has Node and the finished panel in it, and nothing else. It takes the same variables as above, and doesn't run as root.
 
+For many tenants, each with their own data, start the one in [tenants](../tenants/README.md) instead.
+
 ## On a server
 
 With Docker you don't need this part.

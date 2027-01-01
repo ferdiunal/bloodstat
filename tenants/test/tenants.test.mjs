@@ -1,0 +1,330 @@
+// Runs the whole thing with the real Bloodstat, because what counts is that nobody sees the data of somebody else:
+//
+//   BLOODSTAT_PROGRAM=/path/to/bloodstat node --test tenants/test/*.test.mjs
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { gzipSync } from 'node:zlib';
+import { Fleet, folderOf } from '../fleet.mjs';
+import { makeServer, textOf, tokenIn } from '../server.mjs';
+
+const PROGRAM = process.env.BLOODSTAT_PROGRAM ?? 'bloodstat';
+const MISSING = spawnSync(PROGRAM, ['--version']).status === 0 ? false : 'Bloodstat is not here. Say where it is in BLOODSTAT_PROGRAM.';
+const SECRET = 'a-secret-that-is-only-for-this-test';
+const MAIN_KEY = 'key_of_the_main_one';
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+test('folder names', () => {
+  assert.equal(folderOf('42'), '42');
+  assert.equal(folderOf('9b2f-a_c'), '9b2f-a_c');
+  assert.notEqual(folderOf('Ab').toLowerCase(), folderOf('ab').toLowerCase());
+  assert.equal(folderOf('..'), '=2e=2e');
+  assert.equal(folderOf('=2e'), '=3d2e');
+});
+
+test('the token in what SDKs send', async () => {
+  assert.equal(tokenIn({ api_key: 'phc_a', batch: [{ properties: { token: 'phc_b' } }] }), 'phc_a');
+  assert.equal(tokenIn([{ event: 'x', properties: { token: 'phc_a' } }]), 'phc_a');
+  assert.equal(tokenIn({ batch: [{ event: 'x' }, { properties: { $token: 'phc_a' } }] }), 'phc_a');
+  // Deeper down, it is something that an app wanted to know.
+  assert.equal(tokenIn({ event: 'x', properties: { basket: { token: 'phc_a' } } }), undefined);
+  assert.equal(tokenIn({ token: 5 }), undefined);
+  for (const nothing of [null, 5, 'phc_a', []]) assert.equal(tokenIn(nothing), undefined);
+  const json = '{"token":"phc_a+?"}';
+  assert.equal(await textOf(Buffer.from(json)), json);
+  assert.equal(await textOf(gzipSync(json)), json);
+  assert.equal(await textOf(Buffer.from(`data=${encodeURIComponent(Buffer.from(json).toString('base64'))}`)), json);
+  assert.equal(await textOf(Buffer.from(`data=${gzipSync(json).toString('base64')}&x=1`)), json);
+});
+
+test('a server needs a good secret', () => {
+  assert.throws(() => makeServer({ fleet: {}, secret: '' }), /TENANTS_KEY/);
+  assert.throws(() => makeServer({ fleet: {}, secret: 'short' }), /TENANTS_KEY/);
+});
+
+describe('with the real Bloodstat', { skip: MISSING }, () => {
+  let dir, fleet, server, home;
+  const log = [];
+
+  const open = async (more = {}) => {
+    fleet = new Fleet({ dir, program: PROGRAM, env: { ...process.env, BLOODSTAT_KEY: MAIN_KEY, TZ: 'UTC' }, log: (line) => log.push(line), ...more });
+    await fleet.open();
+    server = makeServer({ fleet, secret: SECRET });
+    await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+    home = `http://127.0.0.1:${server.address().port}`;
+  };
+  const close = async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => { server.close(resolve); });
+    await fleet.close();
+  };
+  before(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'tenants-'));
+    await open();
+  });
+  after(async () => {
+    await close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const call = async (method, where, { key, json, body, headers = {} } = {}) => {
+    const r = await fetch(home + where, {
+      method, redirect: 'manual', body: json === undefined ? body : JSON.stringify(json),
+      headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(json === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+    });
+    const text = await r.text();
+    let value = null;
+    try { value = JSON.parse(text); } catch { /* A page. */ }
+    return { status: r.status, text, json: value, headers: r.headers };
+  };
+  const admin = (method, where = '', json = undefined) => call(method, `/v1/tenants${where}`, { key: SECRET, json });
+  const make = async (id, name) => {
+    const { json } = await admin('POST', '', { id, name });
+    return { ...json, key: (await admin('GET', `/${encodeURIComponent(id)}/key`)).json.key };
+  };
+  const capture = (token, event, more = {}) => call('POST', '/i/v0/e/', { json: { api_key: token, event, distinct_id: 'ada', properties: {} }, ...more });
+  const events = async (key) => {
+    const r = await call('POST', '/api/projects/1/query/', { key, json: { query: { kind: 'HogQLQuery', query: 'SELECT event FROM events ORDER BY event' } } });
+    assert.equal(r.status, 200, r.text);
+    return r.json.results.map(([name]) => name);
+  };
+
+  test('making a tenant gives its token, and asking again gives the same', async () => {
+    const first = await admin('POST', '', { id: '42', name: 'Ayşe’nin Butiği' });
+    assert.equal(first.status, 201);
+    assert.deepEqual(Object.keys(first.json), ['id', 'name', 'api_token', 'created_at', 'updated_at']);
+    assert.equal(first.json.id, '42');
+    assert.equal(first.json.name, 'Ayşe’nin Butiği');
+    assert.match(first.json.api_token, /^phc_[a-z0-9]{40}$/);
+    const again = await admin('POST', '', { id: 42, name: 'Ayşe’nin Butiği' });
+    assert.equal(again.status, 200);
+    assert.deepEqual(again.json, first.json);
+    assert.deepEqual((await admin('GET', '/42')).json, first.json);
+    // Another name is the newer one.
+    const renamed = await admin('POST', '', { id: '42', name: 'Ayşe' });
+    assert.equal(renamed.json.name, 'Ayşe');
+    assert.equal(renamed.json.api_token, first.json.api_token);
+    assert.ok(renamed.json.updated_at > first.json.updated_at);
+    assert.equal((await admin('PATCH', '/42', { name: 'Ayşe Butik' })).json.name, 'Ayşe Butik');
+  });
+
+  test('many at once, and the same one many times at once', async () => {
+    const same = await Promise.all(Array.from({ length: 12 }, () => admin('POST', '', { id: 'same', name: 'Same' })));
+    assert.equal(same.filter((r) => r.status === 201).length, 1);
+    assert.equal(new Set(same.map((r) => r.json.api_token)).size, 1);
+    const others = await Promise.all(Array.from({ length: 12 }, (_, i) => admin('POST', '', { id: `many:${i}`, name: `Shop ${i}` })));
+    assert.equal(new Set(others.map((r) => r.json.api_token)).size, 12);
+    assert.ok(others.every((r) => r.status === 201));
+    const list = (await admin('GET')).json;
+    assert.equal(list.count, list.results.length);
+    assert.ok(others.every((r) => list.results.some((t) => t.id === r.json.id && t.api_token === r.json.api_token)));
+  });
+
+  test('only with the secret', async () => {
+    const tenant = await make('guard', 'Guard');
+    for (const key of [undefined, 'wrong', tenant.key, tenant.api_token, MAIN_KEY]) {
+      for (const [method, where, json] of [['GET', ''], ['POST', '', { id: 'x', name: 'X' }], ['GET', '/guard/key'], ['DELETE', '/guard']]) {
+        assert.equal((await call(method, `/v1/tenants${where}`, { key, json })).status, 401);
+      }
+    }
+    assert.equal(fleet.get('x'), undefined);
+    // And the secret opens nobody's data.
+    assert.equal((await call('GET', '/api/projects/1/', { key: SECRET })).status, 401);
+  });
+
+  test('what is wrong with a request', async () => {
+    for (const id of ['', ' ', 'a b', 'a/b', '../x', 'ğ', 'x'.repeat(65), 1.5, null, {}, undefined]) {
+      const r = await admin('POST', '', { id, name: 'X' });
+      assert.equal(r.status, 400, String(id));
+      assert.equal(r.json.attr, 'id');
+    }
+    for (const name of ['', '  ', 'a\nb', 'x'.repeat(201), 5, null, undefined]) assert.equal((await admin('POST', '', { id: 'wrong', name })).json.attr, 'name');
+    for (const body of ['', '[]', 'nope', '5']) assert.equal((await call('POST', '/v1/tenants', { key: SECRET, body })).json.code, 'invalid_json');
+    assert.equal((await admin('GET', '/nobody')).status, 404);
+    assert.equal((await admin('GET', '/%E0%A4%A')).status, 404);
+    assert.equal((await admin('PATCH', '/nobody', { name: 'X' })).status, 404);
+    assert.equal((await admin('DELETE', '/nobody')).status, 404);
+    assert.equal((await admin('PUT', '/42', {})).status, 405);
+    assert.equal((await admin('POST', '', { id: '..', name: 'Dots' })).status, 201);
+    assert.ok(existsSync(path.join(dir, 'tenants', '=2e=2e', 'tenant.json')));
+  });
+
+  test('events reach their own tenant, however an SDK sends them', async () => {
+    const [a, b] = [await make('send-a', 'A'), await make('send-b', 'B')];
+    const event = (name, token) => ({ event: name, distinct_id: 'ada', properties: { token } });
+    const base64 = (value) => encodeURIComponent(Buffer.from(JSON.stringify(value)).toString('base64'));
+    const ways = [
+      capture(a.api_token, 'plain'),
+      call('POST', '/batch/', { json: { api_key: a.api_token, batch: [{ event: 'batch', distinct_id: 'ada' }] } }),
+      call('POST', '/e/?compression=gzip-js', { body: gzipSync(JSON.stringify([event('zipped', a.api_token)])) }),
+      call('POST', '/e/', { body: `data=${base64(event('form', a.api_token))}`, headers: { 'content-type': 'application/x-www-form-urlencoded' } }),
+      call('GET', `/e/?data=${base64(event('address', a.api_token))}`),
+      call('POST', '/i/v1/analytics/events', { key: a.api_token, json: { batch: [{ event: 'v1', uuid: '01a2c93b-9888-731f-8b27-3bb52b454142', distinct_id: 'ada', timestamp: new Date().toISOString(), properties: {} }] } }),
+      capture(b.api_token, 'of b'),
+    ];
+    for (const r of await Promise.all(ways)) assert.equal(r.status, 200, r.text);
+    assert.deepEqual(await events(a.key), ['address', 'batch', 'form', 'plain', 'v1', 'zipped']);
+    assert.deepEqual(await events(b.key), ['of b']);
+    assert.equal((await capture('phc_nobody', 'x')).status, 401);
+    // Two tokens in one request are nobody's.
+    assert.equal((await call('POST', '/batch/', { json: { batch: [event('x', a.api_token), event('y', b.api_token)] } })).status, 401);
+    assert.deepEqual(await events(MAIN_KEY), []);
+  });
+
+  test('flags, surveys and settings of the SDK are those of the tenant', async () => {
+    const [a, b] = [await make('flag-a', 'A'), await make('flag-b', 'B')];
+    const flag = { key: 'new-shop', name: '', active: true, filters: { groups: [{ properties: [], rollout_percentage: 100 }] } };
+    assert.equal((await call('POST', '/api/projects/1/feature_flags/', { key: a.key, json: flag })).status, 201);
+    const ask = async (t) => (await call('POST', '/flags/?v=2', { json: { token: t.api_token, distinct_id: 'ada' } })).json.flags;
+    assert.equal((await ask(a))['new-shop'].enabled, true);
+    assert.deepEqual(await ask(b), {});
+    assert.match((await call('GET', `/array/${b.api_token}/config.js`)).text, new RegExp(b.api_token));
+    assert.equal((await call('GET', '/array/phc_nobody/config.js')).status, 404);
+    assert.equal((await call('GET', `/api/surveys/?token=${b.api_token}`)).status, 200);
+    assert.equal((await call('GET', '/static/recorder.js')).status, 200);
+  });
+
+  test('a key opens one tenant, also as a cookie', async () => {
+    const [a, b] = [await make('key-a', 'Ayşe'), await make('key:B', 'B')];
+    await Promise.all([capture(a.api_token, 'a'), capture(b.api_token, 'b')]);
+    for (const [where, pick] of [['/api/projects/1/', (x) => x], ['/api/projects/', (x) => x.results[0]], ['/api/users/@me/', (x) => x.team]]) {
+      const project = pick((await call('GET', where, { key: a.key })).json);
+      assert.equal(project.name, 'Ayşe');
+      assert.equal(project.tenant_id, 'key-a');
+      assert.equal(project.api_token, a.api_token);
+    }
+    assert.equal((await call('GET', '/api/projects/1/', { key: `phx_${b.key}` })).json.tenant_id, 'key:B');
+    assert.equal((await call('GET', `/api/projects/1/?personal_api_key=${b.key}`)).json.tenant_id, 'key:B');
+    const login = async (key) => {
+      const r = await call('POST', '/login?next=/api/projects/1/', { body: `key=${key}`, headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-proto': 'https' } });
+      return { status: r.status, set: r.headers.getSetCookie(), cookie: r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') };
+    };
+    const [inA, inB, inMain] = [await login(a.key), await login(b.key), await login(MAIN_KEY)];
+    assert.equal(inB.status, 303);
+    assert.equal(inB.set.length, 2);
+    for (const c of inB.set) assert.match(c, /; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+; Secure$/);
+    const seen = async (c) => (await call('GET', '/api/projects/1/', { headers: { cookie: c } })).json;
+    assert.equal((await seen(inA.cookie)).tenant_id, 'key-a');
+    assert.equal((await seen(inB.cookie)).tenant_id, 'key:B');
+    assert.equal((await seen(inMain.cookie)).name, 'Bloodstat');
+    assert.equal((await call('GET', '/events', { headers: { cookie: inB.cookie } })).status, 200);
+    // Changing the cookie that says whose Bloodstat to ask opens nothing.
+    const forged = `${inA.cookie.split('; ')[0]}; bloodstat_tenant=key%3AB`;
+    assert.equal((await seen(forged)).code, 'not_authenticated');
+    assert.equal((await seen(`${inA.cookie.split('; ')[0]}; bloodstat_tenant=`)).code, 'not_authenticated');
+    assert.equal((await login('key_wrong')).status, 200);
+    const out = await call('GET', '/logout', { headers: { cookie: inA.cookie } });
+    assert.ok(out.headers.getSetCookie().every((c) => c.includes('Max-Age=0')) && out.headers.getSetCookie().length === 2);
+  });
+
+  test('nobody can take the token of somebody else', async () => {
+    const [a, b] = [await make('take-a', 'A'), await make('take-b', 'B')];
+    const setup = (t, body) => call('POST', '/setup', { body, headers: { cookie: t.cookie, 'content-type': 'application/x-www-form-urlencoded' } });
+    for (const t of [a, b]) {
+      const r = await call('POST', '/login', { body: `key=${t.key}`, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+      t.cookie = r.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
+    }
+    // An app that used PostHog before keeps its token.
+    assert.equal((await setup(a, 'token=phc_from_before')).status, 303);
+    assert.equal((await capture('phc_from_before', 'old app')).status, 200);
+    assert.deepEqual(await events(a.key), ['old app']);
+    for (const token of ['phc_from_before', a.api_token, fleet.main.token]) assert.equal((await setup(b, `token=${token}`)).status, 409);
+    assert.equal((await setup(a, 'forget=phc_from_before')).status, 303);
+    assert.equal((await capture('phc_from_before', 'late')).status, 401);
+    assert.equal((await setup(b, 'token=phc_from_before')).status, 303);
+    assert.equal((await capture('phc_from_before', 'moved')).status, 200);
+    assert.deepEqual(await events(b.key), ['moved']);
+  });
+
+  test('source maps find the tenant without a key', async () => {
+    const a = await make('maps', 'A');
+    const api = '/api/projects/1/error_tracking/symbol_sets';
+    const started = await call('POST', `${api}/bulk_start_upload`, { key: a.key, json: { symbol_sets: [{ chunk_id: '01a2c93b-9888-731f-8b27-3bb52b454142', content_hash: 'ab' }] } });
+    assert.equal(started.status, 201, started.text);
+    const url = new URL(Object.values(started.json.id_map)[0].presigned_url.url);
+    assert.equal(url.searchParams.get('tenant'), 'maps');
+    const sent = await call('PUT', url.pathname + url.search, { body: 'nonsense' });
+    // Whose it is was clear, so the signature was right and only the file is wrong.
+    assert.equal(sent.json.code, 'invalid_input', sent.text);
+    url.searchParams.delete('tenant');
+    assert.equal((await call('PUT', url.pathname + url.search, { body: 'nonsense' })).status, 403);
+  });
+
+  test('a deleted tenant is gone, and its folder is put away or erased', async () => {
+    const a = await make('gone', 'A');
+    await capture(a.api_token, 'a');
+    assert.equal((await admin('DELETE', '/gone')).status, 204);
+    assert.equal((await capture(a.api_token, 'late')).status, 401);
+    assert.equal((await call('GET', '/api/projects/1/', { key: a.key })).status, 401);
+    assert.equal((await admin('GET', '/gone')).status, 404);
+    const away = readdirSync(path.join(dir, 'tenants.deleted'));
+    assert.equal(away.length, 1);
+    assert.equal(JSON.parse(readFileSync(path.join(dir, 'tenants.deleted', away[0], 'tenant.json'), 'utf8')).id, 'gone');
+    const next = await make('gone', 'A');
+    assert.notEqual(next.api_token, a.api_token);
+    assert.deepEqual(await events(next.key), []);
+    assert.equal((await admin('DELETE', '/gone?erase=true')).status, 204);
+    assert.ok(!existsSync(path.join(dir, 'tenants', 'gone')) && readdirSync(path.join(dir, 'tenants.deleted')).length === 1);
+  });
+
+  test('everything is still there after a restart, and each has a key of its own', async () => {
+    const a = await make('stay', 'Stays');
+    await capture(a.api_token, 'before');
+    const was = (await admin('GET')).json;
+    await close();
+    await open();
+    assert.deepEqual((await admin('GET')).json, was);
+    assert.deepEqual(await events(a.key), ['before']);
+    const keys = fleet.list().map((t) => t.key);
+    assert.equal(new Set(keys).size, keys.length);
+    assert.ok(!keys.includes(MAIN_KEY) && fleet.main.key === MAIN_KEY);
+  });
+
+  test('a quiet tenant sleeps, and nothing gets lost while it falls asleep or after it crashed', async () => {
+    await close();
+    await open({ idleMs: 200 });
+    const a = await make('sleepy', 'Sleepy');
+    const place = fleet.get('sleepy');
+    let sent = 0;
+    const until = Date.now() + 6000;
+    // With pauses around the moment when it falls asleep.
+    while (Date.now() < until) {
+      const r = await capture(a.api_token, 'e');
+      assert.equal(r.status, 200, r.text);
+      sent += 1;
+      await sleep(150 + Math.random() * 250);
+    }
+    await sleep(1800);
+    assert.equal(place.child, null);
+    assert.ok(fleet.main.child);
+    assert.equal((await events(a.key)).length, sent);
+    place.child.kill('SIGKILL');
+    await sleep(50);
+    assert.equal((await capture(a.api_token, 'e')).status, 200);
+    assert.equal((await events(a.key)).length, sent + 1);
+    assert.match(log.at(-1), /tenant sleepy ended \(SIGKILL\)/);
+  });
+
+  test('old events are deleted, also of somebody who sleeps', async () => {
+    // Bloodstat deletes whole files, so here each has one of its own.
+    const [a, b] = [await make('old', 'Old'), await make('new', 'New')];
+    const at = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+    for (const [t, event, days] of [[a, 'long ago', 40], [b, 'lately', 2]]) await capture(t.api_token, event, { json: { api_key: t.api_token, event, distinct_id: 'ada', timestamp: at(days) } });
+    assert.deepEqual([await events(a.key), await events(b.key)], [['long ago'], ['lately']]);
+    await close();
+    await open({ idleMs: 2500, keepDays: 30 });
+    const [place, other] = [fleet.get('old'), fleet.get('new')];
+    assert.equal(place.child, null);
+    // Nobody asks for it, and still it wakes up once, and sleeps again.
+    for (let i = 0; i < 100 && ![place, other].every((t) => t.woken && !t.child); i += 1) await sleep(100);
+    assert.ok([place, other].every((t) => t.woken && !t.child));
+    await close();
+    // Without the limit, so that it isn't this start that deletes them.
+    await open();
+    assert.deepEqual([await events(a.key), await events(b.key)], [[], ['lately']]);
+  });
+});
