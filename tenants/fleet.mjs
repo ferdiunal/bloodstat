@@ -89,12 +89,12 @@ export class Fleet {
   byToken(token) { return this.#tokens.get(token) ?? this.#old.get(token); }
   byKey(key) { return this.#keys.get(digest(key)); }
 
-  /** Makes a tenant. If it is there already it stays, with its token, and only gets the name. */
-  create(id, name) {
+  /** Makes a tenant. If it is there already it stays, with its token, and only gets the name. With `fresh` not even that. */
+  create(id, name, fresh = false) {
     return this.#turn(id, async () => {
       const known = this.get(id);
       if (known) {
-        if (known.name !== name) await this.#save(known, { name });
+        if (!fresh && known.name !== name) await this.#save(known, { name });
         return { tenant: known, made: false };
       }
       const now = new Date().toISOString();

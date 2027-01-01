@@ -241,6 +241,19 @@ async function cookiesFor(fleet, secret, place, req, seconds) {
   return [own.slice(0, own.indexOf(';')) + about, `${COOKIE}=${encodeURIComponent(place.id ?? '')}${about}`, `${ADMIN}=${until}.${sealOf(secret, until)}${about.replace('SameSite=Lax', 'SameSite=Strict')}`];
 }
 
+/** Somebody who may make, change and open tenants: a program with TENANTS_KEY, or the admin in the panel. */
+function permitted(secret, req) {
+  if (same(bearer(req), secret)) return { program: true, seconds: 0 };
+  const seconds = adminFor(secret, req);
+  if (!seconds) throw new Refused(401, 'not_authenticated', 'Send TENANTS_KEY as a bearer token.');
+  // A website of a tenant can be on the same domain, where the cookie comes along. Its scripts can't press buttons here:
+  // browsers say where a request is from, and ask before they send JSON to somebody else, which is never allowed.
+  const elsewhere = (req.headers['sec-fetch-site'] ?? 'same-origin') !== 'same-origin';
+  const form = req.method === 'POST' && !/^application\/json\b/i.test(req.headers['content-type'] ?? '');
+  if (elsewhere || form) throw new Refused(403, 'permission_denied', 'Only the panel can do that.');
+  return { program: false, seconds };
+}
+
 async function adminLogin(fleet, secret, req, res, query) {
   const next = query.get('next') ?? '';
   // Only ever go on to a page of this server.
@@ -250,11 +263,7 @@ async function adminLogin(fleet, secret, req, res, query) {
 
 /** Opens a tenant, or the main Bloodstat for the id null: with cookies in a browser, and with the key for the app on a phone. */
 async function openTenant(fleet, secret, req, res) {
-  const program = same(bearer(req), secret);
-  const seconds = program ? 0 : adminFor(secret, req);
-  if (!program && !seconds) throw new Refused(401, 'not_authenticated', 'Sign in with TENANTS_KEY.');
-  // A website of a tenant can be on the same domain, and its scripts can't press buttons here.
-  if (!program && (req.headers['sec-fetch-site'] ?? 'same-origin') !== 'same-origin') throw new Refused(403, 'permission_denied', 'Only the panel can do that.');
+  const { program, seconds } = permitted(secret, req);
   if (req.method !== 'POST') throw new Refused(405, 'method_not_allowed', "This address doesn't take that method.");
   const { id } = await readJson(req);
   const place = id === null ? fleet.main : fleet.get(readId(id));
@@ -294,9 +303,7 @@ async function readJson(req) {
 
 async function tenantsApi(fleet, secret, req, res, path, query) {
   const { method } = req;
-  // The admin sees the list in the panel. Everything else is for programs.
-  const looks = method === 'GET' && /^\/v1\/tenants\/?$/.test(path) && adminFor(secret, req) > 0;
-  if (!looks && !same(bearer(req), secret)) throw new Refused(401, 'not_authenticated', 'Send TENANTS_KEY as a bearer token.');
+  permitted(secret, req);
   const wrongMethod = () => new Refused(405, 'method_not_allowed', "This address doesn't take that method.");
   const parts = path.split('/').slice(3).filter(Boolean);
   const nobody = () => new Refused(404, 'not_found', 'There is no such tenant.');
@@ -308,7 +315,10 @@ async function tenantsApi(fleet, secret, req, res, path, query) {
     }
     if (method !== 'POST') throw wrongMethod();
     const body = await readJson(req);
-    const { tenant, made } = await fleet.create(readId(body.id), readName(body.name));
+    // With this header only a new one will do, and one that is there keeps its name.
+    const fresh = req.headers['if-none-match'] === '*';
+    const { tenant, made } = await fleet.create(readId(body.id), readName(body.name), fresh);
+    if (!made && fresh) throw new Refused(412, 'already_exists', 'There is a tenant with this id already.', 'id');
     if (made) fleet.log(`Made tenant ${tenant.id}.`);
     return send(res, made ? 201 : 200, shown(tenant));
   }

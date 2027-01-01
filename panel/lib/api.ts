@@ -120,8 +120,8 @@ export class Api {
     this.tenant = tenant;
   }
 
-  async send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-    const headers: Record<string, string> = { Accept: 'application/json' };
+  async send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, more: Record<string, string> = {}): Promise<T> {
+    const headers: Record<string, string> = { Accept: 'application/json', ...more };
     if (this.key) headers.Authorization = `Bearer ${this.key}`;
     if (this.tenant !== undefined) headers['X-Bloodstat-Tenant'] = this.tenant ?? '';
     if (body !== undefined) headers['Content-Type'] = 'application/json';

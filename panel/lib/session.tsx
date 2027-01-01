@@ -20,7 +20,9 @@ interface Session {
   signIn: (address: string, key: string) => Promise<string | null>;
   signOut: () => Promise<void>;
   /** Goes to another tenant, or for null to the main Bloodstat. */
-  open: (id: string | null) => Promise<void>;
+  open: (id: string | null, start?: Start) => Promise<void>;
+  /** The tenant that is open has another name now. */
+  renamed: (name: string) => void;
   /** Another tab of this browser has opened another tenant, so this one can't ask any more. */
   moved: boolean;
   /** Goes back to the tenant of this tab, or on to the other one. */
@@ -141,10 +143,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setNow({ state: 'out', why: null, address });
   }, [now, queries]);
 
-  const open = useCallback(async (id: string | null) => {
+  const open = useCallback(async (id: string | null, start: Start = 'overview') => {
     if (now.state !== 'in' || !now.admin) return;
-    await openWith(now.admin, WEB ? null : await load('admin'), id, 'overview');
+    await openWith(now.admin, WEB ? null : await load('admin'), id, start);
   }, [now, openWith]);
+
+  const renamed = useCallback((name: string) => setNow((s) => (s.state === 'in' ? { ...s, project: { ...s.project, name } } : s)), []);
 
   const settle = useCallback(async (back: boolean) => {
     if (now.state !== 'in') return;
@@ -155,7 +159,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await queries.invalidateQueries();
   }, [now, enter, queries]);
 
-  const value = useMemo(() => ({ now, signIn, signOut, open, moved, settle }), [now, signIn, signOut, open, moved, settle]);
+  const value = useMemo(() => ({ now, signIn, signOut, open, renamed, moved, settle }), [now, signIn, signOut, open, renamed, moved, settle]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

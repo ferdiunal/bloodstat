@@ -61,7 +61,7 @@ curl -X POST https://stats.yourcompany.com/v1/tenants \
 - **`id`** is the one from your app: 1 to 64 letters, digits or `. _ : @ -`. A number is fine too, and comes back as text. `Ab` and `ab` are two tenants.
 - **`name`** has 1 to 200 characters. The panel shows it.
 - **`api_token`** is what the website of this tenant needs. It is public, and can only send events.
-- **Asking twice is safe.** The first time the answer is `201`. With an id that is there already it is `200`, with the same token, and the name becomes the one you sent. If you got no answer, send the same again.
+- **Asking twice is safe.** The first time the answer is `201`. With an id that is there already it is `200`, with the same token, and the name becomes the one you sent. If you got no answer, send the same again. If you only want a new one, send the header `If-None-Match: *`, and an id that is there already is answered with `412`.
 
 If two of your systems have the same ids, such as a test system and the real one, give each its own server, or put something in front of the id.
 
@@ -86,6 +86,7 @@ The answer says what, in the same form as PostHog's: `{"type": "…", "code": "�
 | `401` | `not_authenticated` | The `TENANTS_KEY` is missing or wrong |
 | `404` | `not_found` | There is no such tenant |
 | `405` | `method_not_allowed` | The address is right, and the method isn't |
+| `412` | `already_exists` | Only with `If-None-Match: *`. Take another id |
 | `502`, `503` | `unreachable`, `not_ready` | Send the same again in a few seconds |
 
 ## What a tenant does with it
@@ -104,11 +105,19 @@ https://stats.yourcompany.com/login?key=key_…&next=/panel
 
 The key is in that address, so only make it at the moment somebody asks for it, and don't put it in an email. Whoever has the key can read and change everything of this tenant, and nothing of another.
 
-## Go from one tenant to another
+## All tenants in the panel
 
 Sign in to the panel with `TENANTS_KEY` instead of the key of a tenant. It then begins with the list of all tenants, where you can search, filter and sort. Press one to open it, and press its name at the top of the menu to come back to the list. The main Bloodstat has a button there too.
 
-- **The secret doesn't stay in the browser.** A cookie that scripts can't read says for 30 days that you are the admin. It opens tenants and shows the list, and can't make, rename or delete any. With another `TENANTS_KEY` it ends at once. The app on a phone keeps the secret in the keychain.
+You can also make tenants there yourself, and **Manage** has the rest for each: another name, the token for its site, the key and a login link for its panel, and how to delete it. Your app isn't told about any of this:
+
+- If you make a tenant that your app will have too, give it the id from there. When your app asks for that id later, it gets the same tenant with the same token. Without an id it gets one that begins with `panel-`.
+- Your app's name for a tenant wins the next time it sends one.
+- When you delete a tenant that your app still has, its site keeps sending events with a token that is refused. If your app asks for the id again, it gets a new tenant with a new token.
+
+About being signed in like this:
+
+- **The secret doesn't stay in the browser.** A cookie that scripts can't read says for 30 days that you are the admin. Only the panel can use it, and no other website, not even one on the same domain. With another `TENANTS_KEY` it ends at once. The app on a phone keeps the secret in the keychain.
 - **A browser has one tenant open at a time.** If you open another one in a second tab, the first tab asks whether to stay with its own or go along. Until then it shows and changes nothing of the other.
 - **Bloodstat's own pages**, such as `/setup`, show the tenant that is open in the panel.
 
@@ -118,7 +127,7 @@ Only people who may see everything should have `TENANTS_KEY`. Give everybody els
 
 - **Who is who:** SDKs send the token with their events, programs send a key, and browsers have a cookie. Each leads to one tenant, and that tenant's own Bloodstat checks it again. What belongs to nobody goes to the main Bloodstat.
 - **Sleep:** an idle Bloodstat takes about 1 MB of memory, and starts in some 15 ms. So a quiet tenant is stopped, and its next event starts it again. Nothing gets lost in between.
-- **On the disk:** the main Bloodstat is in the data folder itself, and each tenant in `tenants/`. Stop the server and copy the whole folder for a backup.
+- **On the disk:** the main Bloodstat is in the data folder itself, and each tenant in `tenants/`. Stop the server and copy the whole folder for a backup. To bring a deleted tenant back, stop it too, and move its folder from `tenants.deleted/` to `tenants/` without the number at the end of its name.
 - **One computer:** all tenants are on the same one. On a machine with 4 cores, 400 tenants that were all awake with a few events each took 384 MB together, and the front passed on about 8,000 events a second. What a tenant needs grows with its events, as in the [server guide](../docs/server.md).
 
 ## Test it

@@ -3,7 +3,7 @@
 //   BLOODSTAT_PROGRAM=/path/to/bloodstat node --test tenants/test/*.test.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -293,9 +293,16 @@ describe('with the real Bloodstat', { skip: MISSING }, () => {
     // A later end needs another seal.
     me.jar.set('bloodstat_admin', `${Number(real.split('.')[0]) + 1}.${real.split('.')[1]}`);
     assert.equal((await me.go('GET', '/v1/tenants')).status, 401);
-    // What the cookie doesn't do: change tenants, read keys, or work from another website.
-    for (const [method, where, json] of [['POST', '', { id: 'x', name: 'X' }], ['DELETE', '/no-admin'], ['PATCH', '/no-admin', { name: 'X' }], ['GET', '/no-admin/key'], ['GET', '/no-admin']]) assert.equal((await admin.go(method, `/v1/tenants${where}`, { json })).status, 401);
-    for (const site of ['cross-site', 'same-site']) assert.equal((await admin.go('POST', '/v1/open', { json: { id: 'no-admin' }, headers: { 'sec-fetch-site': site } })).status, 403);
+    // Not for another website, not even one on the same domain. An old browser doesn't say where it is, but sends a form.
+    const all = [['POST', '/v1/open', { id: 'no-admin' }], ['POST', '/v1/tenants', { id: 'x', name: 'X' }], ['DELETE', '/v1/tenants/no-admin'], ['PATCH', '/v1/tenants/no-admin', { name: 'X' }], ['GET', '/v1/tenants/no-admin/key'], ['GET', '/v1/tenants/no-admin'], ['GET', '/v1/tenants']];
+    for (const [method, where, json] of all) {
+      for (const site of ['cross-site', 'same-site', 'none']) assert.equal((await admin.go(method, where, { json, headers: { 'sec-fetch-site': site } })).status, 403, `${method} ${where} ${site}`);
+      if (method === 'POST') assert.equal((await admin.go(method, where, { body: JSON.stringify(json), headers: { 'content-type': 'text/plain' } })).status, 403);
+      assert.equal((await me.go(method, where, { json })).status, 401);
+      const r = await admin.go('OPTIONS', where, { headers: { origin: 'https://evil.example', 'access-control-request-method': method } });
+      assert.ok(r.status >= 400 && !r.headers.has('access-control-allow-origin'));
+    }
+    assert.deepEqual({ ...(await admin.go('GET', '/v1/tenants/no-admin')).json, key: t.key }, t);
     // The key of a tenant makes the admin that tenant, and no more.
     await admin.login(t.key);
     assert.equal(admin.jar.has('bloodstat_admin'), false);
@@ -306,6 +313,27 @@ describe('with the real Bloodstat', { skip: MISSING }, () => {
       const r = await call('POST', `/login?next=${encodeURIComponent(next)}`, { body: `key=${SECRET}`, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
       assert.equal(r.headers.get('location'), '/');
     }
+  });
+
+  test('the admin makes and changes tenants in the panel', async () => {
+    const me = browser();
+    await me.login(SECRET);
+    const fresh = { 'if-none-match': '*' };
+    const made = await me.go('POST', '/v1/tenants', { json: { id: 'by-hand', name: 'By hand' }, headers: fresh });
+    assert.equal(made.status, 201);
+    assert.equal((await capture(made.json.api_token, 'hello')).status, 200);
+    // One that is there stays as it is, other than for an app that asks twice.
+    const again = await me.go('POST', '/v1/tenants', { json: { id: 'by-hand', name: 'Another' }, headers: fresh });
+    assert.deepEqual([again.status, again.json.code, again.json.attr], [412, 'already_exists', 'id']);
+    assert.equal((await me.go('GET', '/v1/tenants/by-hand')).json.name, 'By hand');
+    assert.equal((await me.go('PATCH', '/v1/tenants/by-hand', { json: { name: 'Renamed' } })).json.name, 'Renamed');
+    const { key } = (await me.go('GET', '/v1/tenants/by-hand/key')).json;
+    assert.deepEqual(await events(key), ['hello']);
+    // An app that comes later with the same id gets the same tenant.
+    const app = await call('POST', '/v1/tenants', { key: SECRET, json: { id: 'by-hand', name: 'From the app' } });
+    assert.deepEqual([app.status, app.json.api_token, app.json.name], [200, made.json.api_token, 'From the app']);
+    assert.equal((await me.go('DELETE', '/v1/tenants/by-hand?erase=true')).status, 204);
+    assert.equal((await me.go('GET', '/v1/tenants/by-hand')).status, 404);
   });
 
   test('the app on a phone opens tenants with keys', async () => {
@@ -365,6 +393,18 @@ describe('with the real Bloodstat', { skip: MISSING }, () => {
     assert.deepEqual(await events(next.key), []);
     assert.equal((await admin('DELETE', '/gone?erase=true')).status, 204);
     assert.ok(!existsSync(path.join(dir, 'tenants', 'gone')) && readdirSync(path.join(dir, 'tenants.deleted')).length === 1);
+  });
+
+  test('a folder that was put away can be brought back by hand', async () => {
+    const a = await make('back', 'Back');
+    await capture(a.api_token, 'before');
+    await admin('DELETE', '/back');
+    await close();
+    const away = readdirSync(path.join(dir, 'tenants.deleted')).find((name) => name.startsWith('back.'));
+    renameSync(path.join(dir, 'tenants.deleted', away), path.join(dir, 'tenants', 'back'));
+    await open();
+    assert.deepEqual({ ...(await admin('GET', '/back')).json, key: a.key }, a);
+    assert.deepEqual(await events(a.key), ['before']);
   });
 
   test('everything is still there after a restart, and each has a key of its own', async () => {
