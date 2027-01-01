@@ -5,7 +5,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { fileFor, isPage, makeServer, movedTo } from '../serve.mjs';
+import { fileFor, isPage, makeServer, movedTo, readSource } from '../serve.mjs';
 
 let bloodstat; let panel; let at; let port; const seen = [];
 const listen = (s) => new Promise((done) => s.listen(0, '127.0.0.1', () => done(s.address().port)));
@@ -25,7 +25,7 @@ before(async () => {
     res.end('{"ok":true}');
   });
   const target = new URL(`http://127.0.0.1:${await listen(bloodstat)}`);
-  panel = makeServer({ dir, target });
+  panel = makeServer({ dir, target, source: 'https://example.com/{version}/{file}#L{line}' });
   port = await listen(panel);
   at = `http://127.0.0.1:${port}`;
 });
@@ -102,6 +102,30 @@ test('every address that a library sends to goes to Bloodstat', async () => {
     assert.equal(isPage('GET', path), false, path);
   }
   for (const page of await readdir(new URL('../app', import.meta.url))) if (/^[a-z-]+\.tsx$/.test(page)) assert.equal(isPage('GET', `/${page.slice(0, -4)}`), true, page);
+});
+
+test('where the code is, is only said to somebody who has signed in', async () => {
+  seen.length = 0;
+  const stranger = await fetch(`${at}/panel-settings.json`);
+  assert.equal(stranger.status, 401);
+  assert.doesNotMatch(await stranger.text(), /example/);
+  assert.equal(seen.length, 0);
+  const known = await fetch(`${at}/panel-settings.json`, { headers: { cookie: 'bloodstat=1' } });
+  assert.deepEqual(await known.json(), { source_url: 'https://example.com/{version}/{file}#L{line}' });
+  assert.equal(known.headers.get('cache-control'), 'no-store');
+  assert.deepEqual([seen[0].method, seen[0].url, seen[0].headers.cookie], ['GET', '/api/projects/1/', 'bloodstat=1']);
+  const refusing = http.createServer((_, res) => res.writeHead(401).end());
+  const other = makeServer({ dir: '/nowhere', target: new URL(`http://127.0.0.1:${await listen(refusing)}`), source: 'https://example.com/{file}' });
+  const there = `http://127.0.0.1:${await listen(other)}`;
+  assert.equal((await fetch(`${there}/panel-settings.json`, { headers: { cookie: 'bloodstat=old' } })).status, 401);
+  other.close(); refusing.close();
+});
+
+test('an address of the code that can not work is refused at once', () => {
+  assert.equal(readSource(undefined), null);
+  assert.equal(readSource(''), null);
+  assert.equal(readSource('https://example.com/a/{file}'), 'https://example.com/a/{file}');
+  for (const wrong of ['http://example.com/{file}', 'javascript:{file}', 'https://example.com/a', 'https://{file}/x', 'example.com/{file}']) assert.throws(() => readSource(wrong), /SOURCE_URL/, wrong);
 });
 
 test('it says when Bloodstat is away', async () => {

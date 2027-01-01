@@ -3,7 +3,8 @@
 
 import { m } from './i18n.ts';
 
-export const HOUR = 3_600_000;
+export const MINUTE = 60_000;
+export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 
 const formats = new Map<string, Intl.DateTimeFormat>();
@@ -58,7 +59,7 @@ export const RANGES: { id: RangeName; label: string; short: string }[] = [
 
 /** The stretch of time that a page is about, cut in the same pieces as on Bloodstat's own overview. */
 export interface Span {
-  name: RangeName;
+  name: RangeName | '1h';
   zone: string;
   now: number;
   /** How long one point of a chart is. */
@@ -91,6 +92,18 @@ export function spanOf(name: RangeName, now: number, zone: string, first = now):
   }
   const start = stepOf(toWall(now, zone), step) - (points - 1) * step;
   return { name, zone, now, step, points, start, from: fromWall(start, zone) };
+}
+
+/** The stretches of time of the page "Queries". What went wrong there often went wrong just now. */
+export type Since = '1h' | '24h' | '7d' | '30d' | '90d';
+export const SINCE: { id: Since; label: string; short: string }[] = [{ id: '1h', label: m('Last hour'), short: m('1h') }, ...RANGES.filter((r): r is typeof r & { id: Since } => r.id !== 'all')];
+export const readSince = (text: string): Since => SINCE.find((s) => s.id === text)?.id ?? '24h';
+
+export function sinceSpan(since: Since, now: number, zone: string): Span {
+  if (since !== '1h') return spanOf(since, now, zone);
+  const points = 61;
+  const start = stepOf(toWall(now, zone), MINUTE) - (points - 1) * MINUTE;
+  return { name: since, zone, now, step: MINUTE, points, start, from: fromWall(start, zone) };
 }
 
 const MARKS = [60_000, 5 * 60_000, 10 * 60_000, 15 * 60_000, 30 * 60_000, HOUR, 2 * HOUR, 3 * HOUR, 6 * HOUR, 12 * HOUR, DAY];

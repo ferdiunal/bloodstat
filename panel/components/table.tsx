@@ -66,6 +66,8 @@ interface DataTableProps<R> {
   /** What to say if there is nothing at all yet. */
   empty: ReactNode;
   search?: string;
+  /** The page has the filters itself, for everything on it. */
+  bare?: boolean;
   /** Next to the buttons. */
   extra?: ReactNode;
 }
@@ -126,7 +128,7 @@ function ColumnRows<R>({ cols, more, ids, onChange }: { cols: Col<R>[]; more: Fi
 }
 
 /** A list that people can search, filter by several things at once, sort and leaf through. On a phone each row is a card. */
-export function DataTable<R>({ name, state, cols, more = [], colOf, onColumns, of, rows, served, source, keyOf, onOpen, card, empty, search, extra }: DataTableProps<R>) {
+export function DataTable<R>({ name, state, cols, more = [], colOf, onColumns, of, rows, served, source, keyOf, onOpen, card, empty, search, bare, extra }: DataTableProps<R>) {
   const { query, setRules, setSort, setFind, setPage, setSize } = state;
   const { now } = useView();
   const { project } = useBloodstat();
@@ -218,7 +220,7 @@ export function DataTable<R>({ name, state, cols, more = [], colOf, onColumns, o
             />
           </View>
         ) : null}
-        <Tool icon={ListFilter} label={t('Filter')} n={on} on={open === 'filter'} onPress={() => turn('filter')} />
+        {bare ? null : <Tool icon={ListFilter} label={t('Filter')} n={on} on={open === 'filter'} onPress={() => turn('filter')} />}
         <Tool icon={ArrowUpDown} label={t('Sort')} n={query.sort.length} on={open === 'sort'} onPress={() => turn('sort')} />
         {wide ? <Tool icon={Columns3} label={t('Columns')} on={open === 'columns'} onPress={() => turn('columns')} /> : null}
         {extra}
