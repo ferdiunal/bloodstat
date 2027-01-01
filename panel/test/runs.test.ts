@@ -24,6 +24,13 @@ test('steps stand in the order in which they began, whenever they came in', () =
   assert.equal(run!.name, 'POST /orders');
 });
 
+test('the properties come as JSON in a text', () => {
+  const [event, p, at] = query('a', 1, 'x');
+  const runs = runsOf([[request()[0], JSON.stringify(request()[1]), 1000], [event, JSON.stringify(p), at]]);
+  assert.deepEqual([runs[0]!.name, runs[0]!.steps[0]!.name], ['POST /orders', 'x.list']);
+  assert.equal(runsOf([['db query', 'no json', 5]]).length, 1);
+});
+
 test('steps whose request is missing are still shown', () => {
   const [run] = runsOf([query('a', 10, 'x')]);
   assert.deepEqual([run!.kind, run!.name, run!.ms, run!.steps.length], ['unknown', '', 12, 1]);

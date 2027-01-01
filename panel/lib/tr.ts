@@ -255,5 +255,5 @@ export const TR: Record<string, string> = {
   'Nobody said where it stands. Your server can send that as source with every db query.': 'Nerede durduğu gönderilmemiş. Sunucu bunu her db query olayında source olarak gönderebilir.',
   '{n} times in a row': 'üst üste {n} kez', '{n} more steps were not sent.': '{n} adım daha gönderilmedi.', '{ms} ms': '{ms} ms', 'Surface': 'Yüzey', 'Operation': 'İşlem', 'Name of the query': 'Sorgunun adı',
   'Time of the query in ms': 'Sorgu süresi (ms)', 'Time of the request or job in ms': 'İstek ya da iş süresi (ms)', 'Outcome of the query': 'Sorgunun sonucu', 'Outcome of the job': 'İşin sonucu', 'Status of the answer': 'Yanıt kodu',
-  'Method': 'Yöntem', 'ID of the store': 'Mağaza kimliği', 'Trace': 'İz', 'Last hour': 'Son 1 saat', '1h': '1 sa',
+  'Method': 'Yöntem', 'ID of the store': 'Mağaza kimliği', 'Trace': 'İz', 'Took': 'Süre', 'Last hour': 'Son 1 saat', '1h': '1 sa',
 };

@@ -20,7 +20,13 @@ export interface Run {
   /** Steps that were not sent. */ cut: number;
 }
 
-export type TraceRow = [event: string, properties: Record<string, unknown>, at: number];
+/** `properties` comes as JSON in a text. */
+export type TraceRow = [event: string, properties: string | Record<string, unknown>, at: number];
+
+function open(x: TraceRow[1]): Record<string, unknown> {
+  if (typeof x !== 'string') return x;
+  try { return JSON.parse(x) as Record<string, unknown>; } catch { return {}; }
+}
 
 /** A trace can go on and on, and a browser can't draw all of it. */
 export const MOST = 2000;
@@ -61,7 +67,8 @@ function together(steps: Step[]): Step[] {
 
 export function runsOf(rows: TraceRow[]): Run[] {
   const runs = new Map<string, Run>();
-  for (const [event, p, at] of rows) {
+  for (const [event, said, at] of rows) {
+    const p = open(said);
     const id = text(p.run_id) ?? text(p.trace_id) ?? '';
     const run = runs.get(id) ?? empty(id, at);
     runs.set(id, run);

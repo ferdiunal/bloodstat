@@ -29,7 +29,7 @@ export interface TabProps {
   only: (column: string, value: string) => void;
 }
 
-const LOOKS = [{ id: 'time', label: m('Time') }, { id: 'calls', label: m('Calls') }] as const;
+const LOOKS = [{ id: 'time', label: m('Took') }, { id: 'calls', label: m('Calls') }] as const;
 
 function useAskFor(side: Side, { span, rules, any }: TabProps): { time: string; filter: string } {
   const time = periods(span).time;
@@ -138,7 +138,7 @@ function RunsTable({ name, event, title, list, count, rows, state, filtered, sin
     { id: 'store', title: t('Store'), kind: 'text', width: 150, plain: true, value: (r) => r.store },
     { id: 'end', title: t('Outcome'), kind: 'text', width: 170, plain: true, cell: endOf },
     ...(jobs ? [{ id: 'wait', title: t('Waited'), kind: 'number' as const, width: 110, right: true, plain: true, cell: (r: RunRow) => ms(r.wait) }] : []),
-    { id: 'ms', title: t('Time'), kind: 'number', width: 110, right: true, cell: (r) => ms(r.ms) },
+    { id: 'ms', title: t('Took'), kind: 'number', width: 110, right: true, cell: (r) => ms(r.ms) },
     { id: 'queries', title: t('Queries'), kind: 'number', width: 110, right: true, value: (r) => r.queries },
     { id: 'db', title: t('In the database'), kind: 'number', width: 150, right: true, cell: (r) => ms(r.db) },
   ];

@@ -61,7 +61,7 @@ export default function QueryPage() {
     rows: versions.data.rows.map((r) => [r[0], clock(Number(r[1])), r[2], millis(Number(r[3])), millis(Number(r[4])), Math.round(Number(r[5]) * 10) / 10]),
   } : null;
   const slowTable: Table | null = slow.data ? {
-    ...slow.data, columns: [t('When'), t('Time'), t('Store'), t('Where from'), t('Version')],
+    ...slow.data, columns: [t('When'), t('Took'), t('Store'), t('Where from'), t('Version')],
     rows: slow.data.rows.map((r) => [clock(Number(r[1]), true), millis(Number(r[2])), r[3], placeOf(r, 4), r[7]]),
   } : null;
   return (
