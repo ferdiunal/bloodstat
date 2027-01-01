@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { Api, ApiError, readAddress, type Project } from './api.ts';
 import { t } from './i18n.ts';
@@ -7,7 +7,11 @@ import { load, save } from './storage.ts';
 
 const WEB = Platform.OS === 'web';
 
-interface In { state: 'in'; api: Api; project: Project }
+/** Where somebody begins: after the login with the list of tenants, unless a link led to another page. */
+type Start = 'login' | 'list' | 'overview' | null;
+
+/** `admin` asks about all tenants, and is there for somebody who signed in with TENANTS_KEY. */
+interface In { state: 'in'; api: Api; project: Project; admin: Api | null; start: Start; round: number }
 type State = { state: 'looking' } | { state: 'out'; why: string | null; address: string } | In;
 
 interface Session {
@@ -15,6 +19,12 @@ interface Session {
   /** Returns what is wrong, or null. In a browser the address is always that of the page. */
   signIn: (address: string, key: string) => Promise<string | null>;
   signOut: () => Promise<void>;
+  /** Goes to another tenant, or for null to the main Bloodstat. */
+  open: (id: string | null) => Promise<void>;
+  /** Another tab of this browser has opened another tenant, so this one can't ask any more. */
+  moved: boolean;
+  /** Goes back to the tenant of this tab, or on to the other one. */
+  settle: (back: boolean) => Promise<void>;
 }
 
 const Context = createContext<Session | null>(null);
@@ -23,34 +33,70 @@ const why = (e: unknown): string => (e instanceof Error ? e.message : String(e))
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [now, setNow] = useState<State>({ state: 'looking' });
+  const [moved, setMoved] = useState(false);
+  const round = useRef(0);
+  const going = useRef(false);
   const queries = useQueryClient();
 
-  // The key was changed on the server, or the cookie is too old.
-  const refused = useCallback(() => {
+  const refused = useCallback((what: 'key' | 'tenant') => {
+    // While this tab itself goes to another one, its last questions are refused too.
+    if (what === 'tenant') return going.current ? undefined : setMoved(true);
+    // The key was changed on the server, or the cookie is too old.
     setNow((s) => (s.state === 'in' ? { state: 'out', why: t('Your key has changed. Sign in again.'), address: s.api.base } : s));
   }, []);
 
-  const enter = useCallback(async (base: string, key: string | null) => {
-    const api = new Api(base, key, refused);
-    const project = await api.get<Project>('');
-    if (typeof project?.api_token !== 'string') throw new ApiError(t("This isn't Bloodstat."), 404);
-    queries.clear();
-    setNow({ state: 'in', api, project });
+  // `secret` is TENANTS_KEY, which only a phone keeps. In a browser a cookie says who is the admin.
+  const { enter, openWith, toList } = useMemo(() => {
+    const enter = async (base: string, key: string | null, secret: string | null = null, start: Start = null): Promise<void> => {
+      const project = await new Api(base, key).get<Project>('');
+      if (typeof project?.api_token !== 'string') throw new ApiError(t("This isn't Bloodstat."), 404);
+      const n = round.current += 1;
+      const admin = !!(secret || project.admin);
+      // An answer to somebody who was open before says nothing about this one.
+      const mine = (what: 'key' | 'tenant') => {
+        if (n !== round.current) return;
+        if (what === 'key' && admin) void toList(base, secret).catch(() => refused('key'));
+        else refused(what);
+      };
+      queries.clear();
+      setMoved(false);
+      setNow({ state: 'in', api: new Api(base, key, mine, project.tenant_id), project, admin: admin ? new Api(base, secret, () => { if (n === round.current) refused('key'); }) : null, start, round: n });
+      if (WEB) await save('admin', admin ? 'yes' : null);
+    };
+    /** With TENANTS_KEY a phone gets the key of the tenant, and a browser gets cookies. */
+    const openWith = async (admin: Api, secret: string | null, id: string | null, start: Start): Promise<void> => {
+      if (going.current) return;
+      going.current = true;
+      try {
+        const { key = null } = await admin.send<{ key?: string }>('POST', '/v1/open', { id });
+        await enter(admin.base, key, secret, start);
+        if (!WEB) await Promise.all([save('address', admin.base), save('key', key), save('admin', secret)]);
+      } finally {
+        going.current = false;
+      }
+    };
+    /** The tenant that was open is gone, and the admin still is one. */
+    const toList = (base: string, secret: string | null) => openWith(new Api(base, secret), secret, null, 'list');
+    return { enter, openWith, toList };
   }, [queries, refused]);
 
   useEffect(() => {
     void (async () => {
-      const [address, key] = WEB ? ['', null] : await Promise.all([load('address'), load('key')]);
+      const [address, key, admin] = await Promise.all([WEB ? '' : load('address'), WEB ? null : load('key'), load('admin')]);
+      const secret = WEB ? null : admin;
       if (!WEB && !(address && key)) return setNow({ state: 'out', why: null, address: address ?? '' });
       try {
-        await enter(address ?? '', key);
+        await enter(address ?? '', key, secret).catch((e: unknown) => {
+          if (admin && e instanceof ApiError && e.status === 401) return toList(address ?? '', secret).catch(() => { throw e; });
+          throw e;
+        });
       } catch (e) {
         // Nobody has signed in yet, which is no mistake.
         const quiet = WEB && e instanceof ApiError && e.status === 401;
         setNow({ state: 'out', why: quiet ? null : why(e), address: address ?? '' });
       }
     })();
-  }, [enter]);
+  }, [enter, toList]);
 
   const signIn = useCallback(async (address: string, given: string): Promise<string | null> => {
     const key = given.trim();
@@ -64,30 +110,52 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (r.ok && !(r.headers.get('content-type') ?? '').includes('json')) {
           return new URL(r.url).pathname === '/login' ? t("That isn't the key.") : t('Bloodstat is not at this address.');
         }
-        await enter('', null);
+        await enter('', null, null, 'login');
         return null;
       }
       const at = readAddress(address);
       if (!at) return t("I can't read that address. Write it as https://stats.yourcompany.com.");
       const real = key || at.key;
       if (!real) return t('The key is missing. It starts with key_.');
-      await enter(at.base, real);
-      await Promise.all([save('address', at.base), save('key', real)]);
+      try {
+        await enter(at.base, real);
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 401)) throw e;
+        // It opens no Bloodstat, but it can be the key for all tenants.
+        return await openWith(new Api(at.base, real), real, null, 'login').then(() => null, () => t("That isn't the key."));
+      }
+      await Promise.all([save('address', at.base), save('key', real), save('admin', null)]);
       return null;
     } catch (e) {
       return e instanceof ApiError && e.status === 401 ? t("That isn't the key.") : why(e);
     }
-  }, [enter]);
+  }, [enter, openWith]);
 
   const signOut = useCallback(async () => {
     const address = now.state === 'in' ? now.api.base : '';
     if (WEB) await fetch('/logout', { credentials: 'same-origin' }).catch(() => {});
     else await save('key', null);
+    await save('admin', null);
     queries.clear();
+    setMoved(false);
     setNow({ state: 'out', why: null, address });
   }, [now, queries]);
 
-  const value = useMemo(() => ({ now, signIn, signOut }), [now, signIn, signOut]);
+  const open = useCallback(async (id: string | null) => {
+    if (now.state !== 'in' || !now.admin) return;
+    await openWith(now.admin, WEB ? null : await load('admin'), id, 'overview');
+  }, [now, openWith]);
+
+  const settle = useCallback(async (back: boolean) => {
+    if (now.state !== 'in') return;
+    if (!back || !now.admin) return enter('', null, null, 'overview');
+    // Everything that was open here stays, also what somebody was writing.
+    await now.admin.send('POST', '/v1/open', { id: now.project.tenant_id ?? null });
+    setMoved(false);
+    await queries.invalidateQueries();
+  }, [now, enter, queries]);
+
+  const value = useMemo(() => ({ now, signIn, signOut, open, moved, settle }), [now, signIn, signOut, open, moved, settle]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

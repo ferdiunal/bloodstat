@@ -11,7 +11,9 @@ import { linkOf } from '@/lib/insights.ts';
 import { useBloodstat } from '@/lib/session.tsx';
 import { LIVE_SQL } from '@/lib/sql.ts';
 import Activity from 'lucide-react-native/icons/activity';
+import Building2 from 'lucide-react-native/icons/building-2';
 import Bug from 'lucide-react-native/icons/bug';
+import ChevronsUpDown from 'lucide-react-native/icons/chevrons-up-down';
 import CirclePlay from 'lucide-react-native/icons/circle-play';
 import Flag from 'lucide-react-native/icons/flag';
 import FlaskConical from 'lucide-react-native/icons/flask-conical';
@@ -60,6 +62,9 @@ const GROUPS: Place[][] = [
   ],
 ];
 
+/** For whoever may open all tenants. */
+const ADMIN: Place[] = [{ href: '/tenants', title: m('Tenants'), icon: Building2 }];
+
 const BOTTOM = ['/', '/events', '/errors', '/flags'];
 
 const isAt = (path: string, href: string): boolean => (href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`));
@@ -81,7 +86,8 @@ function useGo(): (href: string) => void {
 function Places({ onGo }: { onGo: (href: string) => void }) {
   const path = usePathname();
   const ink = useInk();
-  return GROUPS.map((group, i) => (
+  const { admin } = useBloodstat();
+  return (admin ? [ADMIN, ...GROUPS] : GROUPS).map((group, i) => (
     <View key={i} className="gap-0.5">
       {group.map(({ href, title, icon: Icon }) => {
         const here = isAt(path, href);
@@ -99,16 +105,26 @@ function Places({ onGo }: { onGo: (href: string) => void }) {
   ));
 }
 
-function Mark() {
-  const { project } = useBloodstat();
-  return (
-    <View className="flex-row items-center gap-2.5 px-3">
+function Mark({ onGo }: { onGo: (href: string) => void }) {
+  const { project, admin } = useBloodstat();
+  const ink = useInk();
+  const name = project.tenant_id ? project.name : admin ? t('Main Bloodstat') : null;
+  const inside = (
+    <>
       <Image source={require('../assets/mark.png')} style={{ width: 28, height: 28 }} accessibilityIgnoresInvertColors />
       <View className="min-w-0 flex-1">
         <Text size="xl" weight="bold" className="text-nav-on-ink">Bloodstat</Text>
-        {project.tenant_id ? <Text size="sm" numberOfLines={1} className="text-nav-ink">{project.name}</Text> : null}
+        {name ? <Text size="sm" numberOfLines={1} className="text-nav-ink">{name}</Text> : null}
       </View>
-    </View>
+    </>
+  );
+  const look = 'flex-row items-center gap-2.5 px-3';
+  if (!admin) return <View className={look}>{inside}</View>;
+  return (
+    <Pressable accessibilityRole="link" accessibilityLabel={t('{name}, open another tenant', { name: name ?? '' })} onPress={() => onGo('/tenants')} className={`${look} -my-1.5 rounded-lg py-1.5 active:opacity-70 web:hover:bg-nav-on`}>
+      {inside}
+      <ChevronsUpDown size={16} color={ink['nav-ink']} />
+    </Pressable>
   );
 }
 
@@ -136,7 +152,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <View className="flex-1 flex-row bg-background">
         <View className="w-56 bg-nav" style={{ paddingTop: insets.top, paddingLeft: insets.left }}>
           <ScrollView contentContainerClassName="grow gap-5 px-3 py-6">
-            <Mark />
+            <Mark onGo={go} />
             <Places onGo={go} />
             <View className="mt-auto pt-4"><HereNow /></View>
           </ScrollView>
@@ -165,7 +181,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <Drawer open={open} onOpenChange={setOpen}>
         <Drawer.Content side="start" size="sm" showClose={false} className="bg-nav">
           <ScrollView contentContainerClassName="gap-5 px-3" contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16 }}>
-            <Mark />
+            <Mark onGo={(href) => { setOpen(false); go(href); }} />
             <Places onGo={(href) => { setOpen(false); go(href); }} />
             <HereNow />
           </ScrollView>

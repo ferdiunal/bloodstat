@@ -13,8 +13,11 @@ export class ApiError extends Error {
 
 export interface Table { columns: string[]; rows: unknown[][]; more: boolean; read: number; seconds: number }
 
-/** `tenant_id` is only there when one server has many tenants. See ../../tenants. */
-export interface Project { name: string; timezone: string; api_token: string; ingested_event: boolean; tenant_id?: string }
+/** When one server has many tenants, `tenant_id` says whose this is, and is null for the main Bloodstat. `admin` is there in a
+ *  browser where somebody may open all of them. See ../../tenants. */
+export interface Project { name: string; timezone: string; api_token: string; ingested_event: boolean; tenant_id?: string | null; admin?: true }
+
+export interface Tenant { id: string; name: string; api_token: string; created_at: string; updated_at: string }
 
 export interface Flag {
   id: number; key: string; name: string; active: boolean; created_at: string; creation_context: string;
@@ -106,17 +109,21 @@ function search(query: Query = {}): string {
 export class Api {
   readonly base: string;
   private readonly key: string | null;
-  private readonly onRefused: () => void;
+  private readonly onRefused: (why: 'key' | 'tenant') => void;
+  /** Whose data is meant. Another tab can open another tenant, and this one should never get or change that one's. */
+  readonly tenant: string | null | undefined;
 
-  constructor(base: string, key: string | null, onRefused: () => void = () => {}) {
+  constructor(base: string, key: string | null, onRefused: (why: 'key' | 'tenant') => void = () => {}, tenant?: string | null) {
     this.base = base;
     this.key = key;
     this.onRefused = onRefused;
+    this.tenant = tenant;
   }
 
   async send<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (this.key) headers.Authorization = `Bearer ${this.key}`;
+    if (this.tenant !== undefined) headers['X-Bloodstat-Tenant'] = this.tenant ?? '';
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     let r: Response;
     try {
@@ -138,8 +145,9 @@ export class Api {
       throw new ApiError(t('There is something else than Bloodstat at {address}.', { address: this.base || t('this address') }), r.ok ? 404 : r.status);
     }
     if (r.ok) return json as T;
-    if (r.status === 401) this.onRefused();
-    const detail = (json as { detail?: unknown }).detail;
+    const { code, detail } = json as { code?: unknown; detail?: unknown };
+    if (r.status === 401) this.onRefused('key');
+    if (code === 'other_tenant') this.onRefused('tenant');
     throw new ApiError(typeof detail === 'string' ? detail : t('Bloodstat answered with {status}.', { status: r.status }), r.status);
   }
 

@@ -66,7 +66,7 @@ export function useAsk<T>(key: readonly unknown[], ask: (api: Api, signal: Abort
   const { api } = useBloodstat();
   const shown = useContext(Shown);
   return useQuery({
-    queryKey: [api.base, ...key],
+    queryKey: [api.base, api.tenant, ...key],
     queryFn: ({ signal }) => ask(api, signal),
     enabled,
     subscribed: shown,

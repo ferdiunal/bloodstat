@@ -16,6 +16,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useCSSVariable, useUniwind } from 'uniwind';
 import { Login } from '@/components/login.tsx';
 import { Shell } from '@/components/shell.tsx';
+import { First, Moved } from '@/components/tenant.tsx';
 import { ApiError } from '@/lib/api.ts';
 import { ViewProvider } from '@/lib/data.tsx';
 import { LanguageProvider, useLanguage } from '@/lib/language.tsx';
@@ -66,10 +67,13 @@ function Gate() {
   if (now.state === 'looking') return <View className="flex-1 items-center justify-center bg-background"><Spinner /></View>;
   if (now.state === 'out') return <Login key={now.why} address={now.address} why={now.why} />;
   return (
-    <ViewProvider>
+    // Nothing of one tenant stays when another is opened.
+    <ViewProvider key={now.round}>
       <Shell>
         {/* Only what is opened from a list slides in. */}
         <Stack screenOptions={({ route }) => ({ headerShown: false, animation: route.name.includes('[') ? 'default' : 'none' })} />
+        <First />
+        <Moved />
       </Shell>
     </ViewProvider>
   );

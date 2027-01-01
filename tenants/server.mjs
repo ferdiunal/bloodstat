@@ -8,7 +8,7 @@
 //     -H 'Content-Type: application/json' -d '{"id":"42","name":"Van Helsing Supplies"}'
 //
 // It needs nothing but Node, and the program `bloodstat`.
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -31,6 +31,10 @@ const PROJECT = /^\/api\/(?:(?:projects|environments)(?:\/[^/]+)?|users\/@me)\/?
 
 /** Bloodstat's own cookie proves who somebody is. This one only says whose Bloodstat to ask, so it is no secret. */
 const COOKIE = 'bloodstat_tenant';
+
+/** Somebody signed in with TENANTS_KEY, and may open every tenant. It proves that, and until when, without the key in it. */
+const ADMIN = 'bloodstat_admin';
+const ADMIN_SECONDS = 30 * 86_400;
 
 // These are about one connection, and not about the request.
 const HOP = ['connection', 'keep-alive', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'expect'];
@@ -92,6 +96,11 @@ export function tokenIn(json) {
   return undefined;
 }
 
+function same(a, b) {
+  const [x, y] = [a, b].map((text) => createHash('sha256').update(text).digest());
+  return timingSafeEqual(x, y);
+}
+
 const bearer = (req) => /^bearer +(.+)$/i.exec(req.headers.authorization ?? '')?.[1].trim() ?? '';
 
 function cookie(req, name) {
@@ -101,6 +110,15 @@ function cookie(req, name) {
     try { return decodeURIComponent(part.slice(at + 1).trim()); } catch { return ''; }
   }
   return '';
+}
+
+const sealOf = (secret, until) => createHmac('sha256', secret).update(`admin until ${until}`).digest('base64url');
+
+/** For how many more seconds somebody is the admin in this browser. */
+function adminFor(secret, req) {
+  const [until, seal = ''] = cookie(req, ADMIN).split('.');
+  const left = Number(until) - Math.floor(Date.now() / 1000);
+  return left > 0 && same(seal, sealOf(secret, until)) ? left : 0;
 }
 
 async function byToken(fleet, req, path, query, body) {
@@ -136,7 +154,7 @@ async function whose(fleet, req, path, query, body) {
 
 const agent = new http.Agent({ keepAlive: true, timeout: 120_000 });
 
-async function pass(fleet, place, req, res, path, body) {
+async function pass(fleet, secret, place, req, res, path, body) {
   const tenant = place === fleet.main ? null : place;
   const setup = path === '/setup' && req.method === 'POST';
   if (setup) {
@@ -144,7 +162,14 @@ async function pass(fleet, place, req, res, path, body) {
     const owner = fleet.byToken(new URLSearchParams(body.toString()).get('token')?.trim());
     if (owner && owner !== place) throw new Refused(409, 'token_taken', 'This token belongs to somebody else here.');
   }
-  const change = tenant && (req.method === 'GET' && PROJECT.test(path) ? withTenant(tenant) : MAP_START.test(path) ? withUploads(tenant) : null);
+  // Somebody can open another tenant in another tab. This one should never show or change that one by mistake.
+  const meant = req.headers['x-bloodstat-tenant'];
+  if (meant !== undefined && meant !== (tenant?.id ?? '')) {
+    // With a key, or with the cookie of the one that is meant, nobody opened another one. It was deleted.
+    if (bearer(req) || cookie(req, COOKIE) === meant) throw new Refused(401, 'not_authenticated', 'This tenant is gone, or its key has changed.');
+    throw new Refused(409, 'other_tenant', 'Another tenant was opened in this browser.');
+  }
+  const change = req.method === 'GET' && PROJECT.test(path) ? withTenant(tenant, adminFor(secret, req) > 0) : tenant && MAP_START.test(path) ? withUploads(tenant) : null;
   await fleet.use(place, async (port, done) => {
     res.once('close', done);
     const headers = { ...req.headers };
@@ -159,6 +184,8 @@ async function pass(fleet, place, req, res, path, body) {
           const own = back['set-cookie']?.find((c) => c.startsWith('bloodstat='));
           // It lasts as long as Bloodstat's own, and goes away with it.
           if (own) back['set-cookie'] = [...back['set-cookie'], `${COOKIE}=${encodeURIComponent(tenant?.id ?? '')}${own.slice(own.indexOf(';'))}`];
+          // Whoever signs in with the key of one tenant, or signs out, is no longer the admin.
+          if (own && cookie(req, ADMIN)) back['set-cookie'].push(`${ADMIN}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
           if (setup) await fleet.refresh(place);
           if (!change || from.statusCode >= 300) {
             res.writeHead(from.statusCode, back);
@@ -186,21 +213,61 @@ async function pass(fleet, place, req, res, path, body) {
   });
 }
 
-/** Bloodstat calls every project Bloodstat. */
-const withTenant = (tenant) => (text) =>
-  JSON.stringify(JSON.parse(text, (_, v) => (v && typeof v === 'object' && 'api_token' in v ? { ...v, name: tenant.name, tenant_id: tenant.id } : v)));
+/** Bloodstat calls every project Bloodstat. The main one keeps that name, and its `tenant_id` is null. */
+const withTenant = (tenant, admin) => (text) =>
+  JSON.stringify(JSON.parse(text, (_, v) => (v && typeof v === 'object' && 'api_token' in v ? { ...v, ...(tenant && { name: tenant.name }), tenant_id: tenant?.id ?? null, ...(admin && { admin }) } : v)));
 
 const withUploads = (tenant) => (text) => text.replaceAll('/symbol_sets/upload?for=', `/symbol_sets/upload?tenant=${encodeURIComponent(tenant.id)}&for=`);
+
+// ---------------------------------------------------------------------------------------------------------
+// The admin, who signs in with TENANTS_KEY and goes from one tenant to another
+
+/** The cookies that open somebody's Bloodstat in a browser. Bloodstat makes its own one, and checks it as always. */
+async function cookiesFor(fleet, secret, place, req, seconds) {
+  const https = req.headers['x-forwarded-proto'] === 'https';
+  let own;
+  await fleet.use(place, async (port, done) => {
+    const r = await fetch(`http://127.0.0.1:${port}/login`, {
+      method: 'POST', redirect: 'manual', body: new URLSearchParams({ key: place.key }), headers: { connection: 'close', ...(https && { 'x-forwarded-proto': 'https' }) },
+    });
+    await r.arrayBuffer();
+    own = r.headers.getSetCookie().find((c) => c.startsWith('bloodstat='));
+    done();
+  });
+  if (!own) throw new Error(`The Bloodstat of ${place.id ?? 'nobody'} doesn't know its own key.`);
+  // None of them lasts longer than the admin.
+  const about = own.slice(own.indexOf(';')).replace(/Max-Age=\d+/, `Max-Age=${seconds}`);
+  const until = Math.floor(Date.now() / 1000) + seconds;
+  return [own.slice(0, own.indexOf(';')) + about, `${COOKIE}=${encodeURIComponent(place.id ?? '')}${about}`, `${ADMIN}=${until}.${sealOf(secret, until)}${about.replace('SameSite=Lax', 'SameSite=Strict')}`];
+}
+
+async function adminLogin(fleet, secret, req, res, query) {
+  const next = query.get('next') ?? '';
+  // Only ever go on to a page of this server.
+  const to = /^\/(?!\/)[^\\\r\n]*$/.test(next) ? next : '/';
+  res.writeHead(303, { location: to, 'set-cookie': await cookiesFor(fleet, secret, fleet.main, req, ADMIN_SECONDS), 'cache-control': 'no-store' }).end();
+}
+
+/** Opens a tenant, or the main Bloodstat for the id null: with cookies in a browser, and with the key for the app on a phone. */
+async function openTenant(fleet, secret, req, res) {
+  const program = same(bearer(req), secret);
+  const seconds = program ? 0 : adminFor(secret, req);
+  if (!program && !seconds) throw new Refused(401, 'not_authenticated', 'Sign in with TENANTS_KEY.');
+  // A website of a tenant can be on the same domain, and its scripts can't press buttons here.
+  if (!program && (req.headers['sec-fetch-site'] ?? 'same-origin') !== 'same-origin') throw new Refused(403, 'permission_denied', 'Only the panel can do that.');
+  if (req.method !== 'POST') throw new Refused(405, 'method_not_allowed', "This address doesn't take that method.");
+  const { id } = await readJson(req);
+  const place = id === null ? fleet.main : fleet.get(readId(id));
+  if (!place) throw new Refused(404, 'not_found', 'There is no such tenant.');
+  const about = { id: place.id, name: place.name };
+  if (program) return send(res, 200, { ...about, key: place.key });
+  return send(res, 200, about, { 'set-cookie': await cookiesFor(fleet, secret, place, req, seconds) });
+}
 
 // ---------------------------------------------------------------------------------------------------------
 // The API for tenants
 
 const shown = (t) => ({ id: t.id, name: t.name, api_token: t.token, created_at: t.created_at, updated_at: t.updated_at });
-
-function same(a, b) {
-  const [x, y] = [a, b].map((text) => createHash('sha256').update(text).digest());
-  return timingSafeEqual(x, y);
-}
 
 function readId(id) {
   // A number is fine too, but it comes back as text.
@@ -226,8 +293,10 @@ async function readJson(req) {
 }
 
 async function tenantsApi(fleet, secret, req, res, path, query) {
-  if (!same(bearer(req), secret)) throw new Refused(401, 'not_authenticated', 'Send TENANTS_KEY as a bearer token.');
   const { method } = req;
+  // The admin sees the list in the panel. Everything else is for programs.
+  const looks = method === 'GET' && /^\/v1\/tenants\/?$/.test(path) && adminFor(secret, req) > 0;
+  if (!looks && !same(bearer(req), secret)) throw new Refused(401, 'not_authenticated', 'Send TENANTS_KEY as a bearer token.');
   const wrongMethod = () => new Refused(405, 'method_not_allowed', "This address doesn't take that method.");
   const parts = path.split('/').slice(3).filter(Boolean);
   const nobody = () => new Refused(404, 'not_found', 'There is no such tenant.');
@@ -275,8 +344,11 @@ export function makeServer({ fleet, secret }) {
       const [path] = req.url.split(/[?#]/, 1);
       const query = new URLSearchParams(req.url.slice(path.length + 1));
       if (path === '/v1/tenants' || path.startsWith('/v1/tenants/')) return await tenantsApi(fleet, secret, req, res, path, query);
+      if (path === '/v1/open') return await openTenant(fleet, secret, req, res);
       const body = await bodyOf(req);
-      await pass(fleet, await whose(fleet, req, path, query, body), req, res, path, body);
+      // Not with the key in the address, where it would stay in the history and in logs.
+      if (path === '/login' && req.method === 'POST' && same(new URLSearchParams(body.toString()).get('key')?.trim() ?? '', secret)) return await adminLogin(fleet, secret, req, res, query);
+      await pass(fleet, secret, await whose(fleet, req, path, query, body), req, res, path, body);
     } catch (e) {
       if (e instanceof Refused) return refuse(res, e);
       if (req.destroyed && !req.complete) return res.destroy();

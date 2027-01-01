@@ -221,6 +221,102 @@ describe('with the real Bloodstat', { skip: MISSING }, () => {
     assert.ok(out.headers.getSetCookie().every((c) => c.includes('Max-Age=0')) && out.headers.getSetCookie().length === 2);
   });
 
+  /** A browser with its cookies. */
+  const browser = () => {
+    const jar = new Map();
+    const go = async (method, where, more = {}) => {
+      const r = await call(method, where, { ...more, headers: { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join('; '), ...more.headers } });
+      for (const c of r.headers.getSetCookie()) {
+        const [, name, value] = /^([^=]+)=([^;]*)/.exec(c);
+        if (c.includes('Max-Age=0')) jar.delete(name);
+        else jar.set(name, value);
+      }
+      return r;
+    };
+    const login = (key, headers = {}) => go('POST', '/login?next=/panel', { body: `key=${key}`, headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers } });
+    return { jar, go, login, project: async (headers) => (await go('GET', '/api/projects/1/', { headers })).json };
+  };
+
+  test('the admin signs in once, and goes from one tenant to another', async () => {
+    const [a, b] = [await make('admin-a', 'Ayşe'), await make('admin:B', 'B')];
+    const me = browser();
+    const r = await me.login(SECRET, { 'x-forwarded-proto': 'https' });
+    assert.equal(r.status, 303);
+    assert.equal(r.headers.get('location'), '/panel');
+    assert.equal(r.headers.getSetCookie().length, 3);
+    for (const c of r.headers.getSetCookie()) assert.match(c, /; Path=\/; HttpOnly; SameSite=(Lax|Strict); Max-Age=2592000; Secure$/);
+    // The key itself is in none of them.
+    assert.ok(!r.headers.getSetCookie().some((c) => c.includes(SECRET)));
+    let p = await me.project();
+    assert.deepEqual([p.name, p.tenant_id, p.admin], ['Bloodstat', null, true]);
+    assert.ok((await me.go('GET', '/v1/tenants')).json.results.some((t) => t.id === 'admin:B'));
+    for (const t of [a, b]) {
+      assert.deepEqual((await me.go('POST', '/v1/open', { json: { id: t.id } })).json, { id: t.id, name: t.name });
+      p = await me.project();
+      assert.deepEqual([p.name, p.tenant_id, p.api_token, p.admin], [t.name, t.id, t.api_token, true]);
+      assert.equal((await me.go('GET', '/setup')).status, 200);
+    }
+    // A tab that still shows the first tenant gets nothing of the second, and changes nothing there.
+    const flag = { key: 'by-mistake', name: '', active: true, filters: { groups: [] } };
+    for (const meant of ['admin-a', '']) {
+      assert.equal((await me.project({ 'x-bloodstat-tenant': meant })).code, 'other_tenant');
+      assert.equal((await me.go('POST', '/api/projects/1/feature_flags/', { json: flag, headers: { 'x-bloodstat-tenant': meant } })).status, 409);
+    }
+    assert.equal((await me.project({ 'x-bloodstat-tenant': 'admin:B' })).tenant_id, 'admin:B');
+    assert.equal((await call('GET', '/api/projects/1/feature_flags/', { key: b.key })).json.count, 0);
+    // One that is gone is something else, and the admin can go on from there.
+    await call('DELETE', '/v1/tenants/admin:B?erase=true', { key: SECRET });
+    assert.equal((await me.go('GET', '/api/projects/1/', { headers: { 'x-bloodstat-tenant': 'admin:B' } })).status, 401);
+    assert.equal((await call('GET', '/api/projects/1/', { key: b.key, headers: { 'x-bloodstat-tenant': 'admin:B' } })).status, 401);
+    assert.equal((await me.go('POST', '/v1/open', { json: { id: null } })).status, 200);
+    assert.equal((await me.project()).tenant_id, null);
+    assert.equal((await me.go('POST', '/v1/open', { json: { id: 'nobody' } })).status, 404);
+    await me.go('GET', '/logout');
+    assert.equal(me.jar.size, 0);
+  });
+
+  test('nobody else is the admin', async () => {
+    const t = await make('no-admin', 'T');
+    const me = browser();
+    await me.login(t.key);
+    assert.equal((await me.project()).admin, undefined);
+    const until = Math.floor(Date.now() / 1000) + 1000;
+    for (const fake of ['', 'x', '1', `${until}`, `${until}.`, `${until}.${'A'.repeat(43)}`, `NaN.x`]) {
+      me.jar.set('bloodstat_admin', fake);
+      assert.equal((await me.go('GET', '/v1/tenants')).status, 401);
+      assert.equal((await me.go('POST', '/v1/open', { json: { id: '42' } })).status, 401);
+      assert.equal((await me.project()).admin, undefined);
+    }
+    const admin = browser();
+    await admin.login(SECRET);
+    const real = admin.jar.get('bloodstat_admin');
+    // A later end needs another seal.
+    me.jar.set('bloodstat_admin', `${Number(real.split('.')[0]) + 1}.${real.split('.')[1]}`);
+    assert.equal((await me.go('GET', '/v1/tenants')).status, 401);
+    // What the cookie doesn't do: change tenants, read keys, or work from another website.
+    for (const [method, where, json] of [['POST', '', { id: 'x', name: 'X' }], ['DELETE', '/no-admin'], ['PATCH', '/no-admin', { name: 'X' }], ['GET', '/no-admin/key'], ['GET', '/no-admin']]) assert.equal((await admin.go(method, `/v1/tenants${where}`, { json })).status, 401);
+    for (const site of ['cross-site', 'same-site']) assert.equal((await admin.go('POST', '/v1/open', { json: { id: 'no-admin' }, headers: { 'sec-fetch-site': site } })).status, 403);
+    // The key of a tenant makes the admin that tenant, and no more.
+    await admin.login(t.key);
+    assert.equal(admin.jar.has('bloodstat_admin'), false);
+    assert.equal((await admin.go('GET', '/v1/tenants')).status, 401);
+    // In the address the secret is no key at all.
+    assert.equal((await browser().go('GET', `/login?key=${SECRET}`)).status, 200);
+    for (const next of ['//evil.example', 'https://evil.example', '/\\evil.example']) {
+      const r = await call('POST', `/login?next=${encodeURIComponent(next)}`, { body: `key=${SECRET}`, headers: { 'content-type': 'application/x-www-form-urlencoded' } });
+      assert.equal(r.headers.get('location'), '/');
+    }
+  });
+
+  test('the app on a phone opens tenants with keys', async () => {
+    const t = await make('phone', 'Phone');
+    assert.deepEqual((await call('POST', '/v1/open', { key: SECRET, json: { id: 'phone' } })).json, { id: 'phone', name: 'Phone', key: t.key });
+    const main = await call('POST', '/v1/open', { key: SECRET, json: { id: null } });
+    assert.deepEqual(main.json, { id: null, name: null, key: MAIN_KEY });
+    assert.equal(main.headers.getSetCookie().length, 0);
+    assert.equal((await call('POST', '/v1/open', { key: t.key, json: { id: null } })).status, 401);
+  });
+
   test('nobody can take the token of somebody else', async () => {
     const [a, b] = [await make('take-a', 'A'), await make('take-b', 'B')];
     const setup = (t, body) => call('POST', '/setup', { body, headers: { cookie: t.cookie, 'content-type': 'application/x-www-form-urlencoded' } });

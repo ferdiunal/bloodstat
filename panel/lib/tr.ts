@@ -20,7 +20,11 @@ export const TR: Record<string, string> = {
   'The key is missing. It starts with key_.': 'Anahtar eksik. key_ ile başlar.',
 
   // Settings
-  'Look': 'Görünüm', 'Like the device': 'Cihaz gibi', 'Light': 'Açık', 'Dark': 'Koyu', 'Colours': 'Renkler', 'Project': 'Proje', 'Tenant ID': 'Tenant kimliği', 'Time zone': 'Saat dilimi', 'Token for your site': 'Siten için belirteç',
+  'Look': 'Görünüm', 'Like the device': 'Cihaz gibi', 'Light': 'Açık', 'Dark': 'Koyu', 'Colours': 'Renkler', 'Project': 'Proje', 'Tenant ID': 'Tenant kimliği', 'Tenants': 'Tenantlar', 'Main Bloodstat': 'Ana Bloodstat', '{name}, open another tenant': '{name}, başka bir tenant aç',
+  'Open one to see its panel': 'Panelini görmek istediğin tenantı aç', 'Open the main Bloodstat': "Ana Bloodstat'ı aç", 'Open now': 'Şu an açık', 'Search tenants': 'Tenant ara', 'No tenants yet': 'Henüz tenant yok',
+  'Your app makes them with a POST to /v1/tenants.': 'Uygulaman bunları /v1/tenants adresine POST atarak oluşturur.', 'Another tenant is open now': 'Şu an başka bir tenant açık',
+  'Somebody opened it in another tab of this browser. This page is still about {name}.': 'Bu tarayıcının başka bir sekmesinde açıldı. Bu sayfa hâlâ {name} için.', 'Go to the other one': 'Diğerine geç', 'Stay with this one': 'Bunda kal',
+  'Time zone': 'Saat dilimi', 'Token for your site': 'Siten için belirteç',
   'The token is copied': 'Belirteç kopyalandı', 'Copy the token': 'Belirteci kopyala', 'Sign out': 'Çıkış yap', 'Sign out?': 'Çıkış yapılsın mı?', 'You need the key to come back.': 'Geri dönmek için anahtar gerekir.',
   'More in Bloodstat': "Bloodstat'ta dahası", 'Set up': 'Kurulum', 'The code for your site, and the keys': 'Siten için kod ve anahtarlar', 'Heatmaps': 'Isı haritaları', 'Where people click and how far they scroll': 'Nereye tıklanıyor, ne kadar aşağı iniliyor',
   "Bloodstat's own pages": "Bloodstat'ın kendi sayfaları", 'With forms to make cohorts, experiments and surveys': 'Kohort, deney ve anket oluşturma formları burada',

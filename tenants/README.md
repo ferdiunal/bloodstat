@@ -104,6 +104,16 @@ https://stats.yourcompany.com/login?key=key_…&next=/panel
 
 The key is in that address, so only make it at the moment somebody asks for it, and don't put it in an email. Whoever has the key can read and change everything of this tenant, and nothing of another.
 
+## Go from one tenant to another
+
+Sign in to the panel with `TENANTS_KEY` instead of the key of a tenant. It then begins with the list of all tenants, where you can search, filter and sort. Press one to open it, and press its name at the top of the menu to come back to the list. The main Bloodstat has a button there too.
+
+- **The secret doesn't stay in the browser.** A cookie that scripts can't read says for 30 days that you are the admin. It opens tenants and shows the list, and can't make, rename or delete any. With another `TENANTS_KEY` it ends at once. The app on a phone keeps the secret in the keychain.
+- **A browser has one tenant open at a time.** If you open another one in a second tab, the first tab asks whether to stay with its own or go along. Until then it shows and changes nothing of the other.
+- **Bloodstat's own pages**, such as `/setup`, show the tenant that is open in the panel.
+
+Only people who may see everything should have `TENANTS_KEY`. Give everybody else the key of their tenant.
+
 ## How it works
 
 - **Who is who:** SDKs send the token with their events, programs send a key, and browsers have a cookie. Each leads to one tenant, and that tenant's own Bloodstat checks it again. What belongs to nobody goes to the main Bloodstat.
