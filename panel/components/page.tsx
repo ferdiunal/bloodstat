@@ -10,6 +10,7 @@ import { useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PageFocus, useView } from '@/lib/data.tsx';
+import { t } from '@/lib/i18n.ts';
 import { RANGES } from '@/lib/time.ts';
 import { Segments } from './segments.tsx';
 import { useInk } from './theme.ts';
@@ -68,9 +69,14 @@ export function Page({ title, about, actions, back, children }: PageProps) {
   );
 }
 
+/** What stands next to the title of a page, or below it where there is little room. */
+export function Actions({ children }: { children: ReactNode }) {
+  return <View className={useWide() ? 'flex-row items-center gap-3' : 'w-full flex-row flex-wrap items-center gap-3'}>{children}</View>;
+}
+
 export function RangeTabs() {
   const { range, setRange } = useView();
-  return <Segments of={RANGES.map((r) => ({ id: r.id, label: r.short }))} value={range} onPick={setRange} label="Time" width={340} />;
+  return <Segments of={RANGES.map((r) => ({ id: r.id, label: t(r.short) }))} value={range} onPick={setRange} label={t('Time')} width={340} />;
 }
 
 interface SectionProps { title?: string; about?: string; action?: ReactNode; children: ReactNode; className?: string }
@@ -100,9 +106,9 @@ export function Trouble({ error, retry }: { error: Error; retry?: () => void }) 
     <Alert variant="destructive">
       <Alert.Indicator />
       <Alert.Content>
-        <Alert.Title>That didn't work</Alert.Title>
+        <Alert.Title>{t("That didn't work")}</Alert.Title>
         <Alert.Description>{error.message}</Alert.Description>
-        {retry ? <Button size="sm" variant="outline" className="mt-2 self-start" onPress={retry}>Try again</Button> : null}
+        {retry ? <Button size="sm" variant="outline" className="mt-2 self-start" onPress={retry}>{t('Try again')}</Button> : null}
       </Alert.Content>
     </Alert>
   );
@@ -132,8 +138,8 @@ interface AnswerProps<T> {
 /** An answer, or what there is to say until it is there. */
 export function Answer<T>({ of, height = 160, isEmpty, empty, children }: AnswerProps<T>) {
   if (of.error) return <Trouble error={of.error} retry={() => void of.refetch()} />;
-  if (of.data === undefined) return <Skeleton label="Loading" className="w-full rounded-lg" style={{ height }} />;
-  if (isEmpty?.(of.data)) return <>{empty ?? <Nothing title="Nothing in this period" />}</>;
+  if (of.data === undefined) return <Skeleton label={t('Loading')} className="w-full rounded-lg" style={{ height }} />;
+  if (isEmpty?.(of.data)) return <>{empty ?? <Nothing title={t('Nothing in this period')} />}</>;
   // The answer to the question before this one is still better than a grey box.
   return <View style={{ opacity: of.isPlaceholderData ? 0.55 : 1 }}>{children(of.data)}</View>;
 }

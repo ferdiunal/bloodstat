@@ -6,9 +6,11 @@ import { View } from 'react-native';
 import type { Page as Answers, Saved as SavedChart } from '@/lib/api.ts';
 import { useAsk } from '@/lib/data.tsx';
 import { eventName } from '@/lib/format.ts';
+import { t } from '@/lib/i18n.ts';
 import { linkTo, lookOf, readFunnel, readRetention, readTrends, stepsOf, type Every, type Interval } from '@/lib/insights.ts';
 import { FunnelView, RetentionView, SqlView, TrendsView } from './answers.tsx';
 import { Sure, useDo } from './do.tsx';
+import { useEscape } from './escape.ts';
 import { Answer, Section } from './page.tsx';
 
 function Result({ chart }: { chart: SavedChart }) {
@@ -36,9 +38,9 @@ export function SavedCard({ chart, onOpen }: { chart: SavedChart; onOpen: (href:
       title={chart.name}
       action={(
         <View className="flex-row">
-          {href ? <Button size="sm" variant="ghost" onPress={() => onOpen(href)}>Open</Button> : null}
-          <Sure button="Remove" variant="ghost" title={`Remove "${chart.name}"?`} yes="Remove" onYes={() => act((api) => api.remove(`insights/${chart.id}/`))}>
-            It goes from Bloodstat's own overview too. The events stay.
+          {href ? <Button size="sm" variant="ghost" onPress={() => onOpen(href)}>{t('Edit')}</Button> : null}
+          <Sure button={t('Remove')} variant="ghost" title={t('Remove “{chart}”?', { chart: chart.name })} yes={t('Remove')} onYes={() => act((api) => api.remove(`insights/${chart.id}/`))}>
+            {t("It goes from Bloodstat's own overview too. The events stay.")}
           </Sure>
         </View>
       )}
@@ -58,19 +60,20 @@ export function Keep({ query, name }: { query: object; name: string }) {
   const { busy, act } = useDo();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(name);
+  useEscape(open, () => setOpen(false));
   const keep = async () => {
-    if (await act((api) => api.post('insights/', { name: title.trim() || name, query }), 'It is on the overview now')) setOpen(false);
+    if (await act((api) => api.post('insights/', { name: title.trim() || name, query }), t('It is on the overview now'))) setOpen(false);
   };
   return (
     <>
-      <Button size="sm" variant="outline" onPress={() => { setTitle(name); setOpen(true); }}>Add to overview</Button>
+      <Button size="sm" variant="outline" onPress={() => { setTitle(name); setOpen(true); }}>{t('Add to overview')}</Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <Dialog.Content>
-          <Dialog.Title>Add to overview</Dialog.Title>
-          <Input label="Title" value={title} onChangeText={setTitle} onSubmitEditing={() => void keep()} />
+        <Dialog.Content closeLabel={t('Close')}>
+          <Dialog.Title>{t('Add to overview')}</Dialog.Title>
+          <Input label={t('Title')} value={title} onChangeText={setTitle} onSubmitEditing={() => void keep()} />
           <Dialog.Footer>
-            <Button variant="outline" onPress={() => setOpen(false)}>Cancel</Button>
-            <Button loading={busy} onPress={() => void keep()}>Add</Button>
+            <Button variant="outline" onPress={() => setOpen(false)}>{t('Cancel')}</Button>
+            <Button loading={busy} onPress={() => void keep()}>{t('Add')}</Button>
           </Dialog.Footer>
         </Dialog.Content>
       </Dialog>

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ago, dollars, length, percent, pointName, pretty, short, show, valueName } from '../lib/format.ts';
 import { DAY, HOUR } from '../lib/time.ts';
+import { setLanguage } from '../lib/i18n.ts';
+
+setLanguage('en');
 
 test('numbers', () => {
   assert.deepEqual([0, 999, 1000, 1234567, -1234].map((n) => pretty(n)), ['0', '999', '1,000', '1,234,567', '-1,234']);
@@ -33,4 +36,15 @@ test('values from events', () => {
   assert.equal(valueName('$browser', null), '(none)');
   assert.equal(show({ a: 1 }), '{"a":1}');
   assert.equal(show(0.123456), '0.1235');
+});
+
+test('the same in Turkish', () => {
+  setLanguage('tr');
+  assert.deepEqual([pretty(1234567), pretty(12.5, 1), percent(0.5), percent(-0.034), short(122_400), short(2_500_000)], ['1.234.567', '12,5', '%50', '-%3,4', '122 B', '2,5 Mn']);
+  assert.equal(length(3661), '1 sa 1 dk');
+  assert.equal(ago(0, 90_000), '1 dk önce');
+  assert.equal(pointName(Date.parse('2026-02-09T00:00:00Z'), DAY), '9 Şub');
+  assert.equal(valueName('$device_type', 'Mobile'), 'Telefon');
+  assert.equal(show(true), 'Evet');
+  setLanguage('en');
 });

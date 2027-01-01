@@ -1,0 +1,12 @@
+.expo
+dist
+node_modules
+ios
+android
+test
+*.log
+*.md
+.dockerignore
+.gitignore
+Dockerfile
+compose.yaml

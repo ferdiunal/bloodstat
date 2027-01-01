@@ -18,6 +18,7 @@ import { Login } from '@/components/login.tsx';
 import { Shell } from '@/components/shell.tsx';
 import { ApiError } from '@/lib/api.ts';
 import { ViewProvider } from '@/lib/data.tsx';
+import { LanguageProvider, useLanguage } from '@/lib/language.tsx';
 import { SessionProvider, useSession } from '@/lib/session.tsx';
 import { load, save } from '@/lib/storage.ts';
 
@@ -74,6 +75,17 @@ function Gate() {
   );
 }
 
+/** Everything that is drawn. In another language it is drawn anew, because the texts are no state that React knows of. */
+function Drawn() {
+  const { language } = useLanguage();
+  return (
+    // Inside of the others, because a drawer or a dialog is drawn right here and not where it stands in the code.
+    <PanelUIProvider key={language}>
+      <Themed><Gate /></Themed>
+    </PanelUIProvider>
+  );
+}
+
 export default function Layout() {
   const [fonts, failed] = useFonts({ Gabarito_400Regular, Gabarito_500Medium, Gabarito_600SemiBold, Gabarito_700Bold });
   const [themed, setThemed] = useState(false);
@@ -87,12 +99,11 @@ export default function Layout() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queries}>
-        <SessionProvider>
-          {/* Inside of the others, because a drawer or a dialog is drawn right here and not where it stands in the code. */}
-          <PanelUIProvider>
-            <Themed><Gate /></Themed>
-          </PanelUIProvider>
-        </SessionProvider>
+        <LanguageProvider>
+          <SessionProvider>
+            <Drawn />
+          </SessionProvider>
+        </LanguageProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );

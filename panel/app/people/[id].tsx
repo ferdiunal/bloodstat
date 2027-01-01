@@ -7,10 +7,11 @@ import { useClassic } from '@/components/do.tsx';
 import { EventList, useClock } from '@/components/events.tsx';
 import { Facts, Figure } from '@/components/lists.tsx';
 import { Answer, Beside, Page, Section } from '@/components/page.tsx';
-import { nameOf } from '@/components/people.tsx';
+import { nameOf } from '@/components/people.ts';
 import type { Page as Answers, Person, Recording } from '@/lib/api.ts';
 import { useAsk, useSql } from '@/lib/data.tsx';
-import { ago, length, pretty, show } from '@/lib/format.ts';
+import { ago, counted, keyName, length, pretty, show, valueName } from '@/lib/format.ts';
+import { m, t } from '@/lib/i18n.ts';
 import { eventsSql, readEvent, type EventRow } from '@/lib/sql.ts';
 
 const MOST = 200;
@@ -44,17 +45,17 @@ export default function PersonPage() {
     <>
       <Section>
         <View className="flex-row flex-wrap gap-6">
-          <Figure value={n(1)} name="visits" /><Figure value={n(2)} name="page views" /><Figure value={n(0)} name="events" />
+          <Figure value={n(1)} name={t('visits')} /><Figure value={n(2)} name={t('page views')} /><Figure value={n(0)} name={t('events')} />
         </View>
       </Section>
-      <Section title="What is known">
+      <Section title={t('What is known')}>
         <Answer of={person} height={200}>
           {(x) => (
             <Facts
               of={[
-                ...Object.entries(x.properties).sort(([a], [b]) => Number(a.startsWith('$')) - Number(b.startsWith('$'))).map(([k, v]): [string, string] => [k, show(v)]),
-                ['First seen', x.created_at ? clock(Date.parse(x.created_at)) : ''],
-                ['IDs', x.distinct_ids.join('\n')],
+                ...Object.entries(x.properties).sort(([a], [b]) => Number(a.startsWith('$')) - Number(b.startsWith('$'))).map(([k, v]): [string, string] => [keyName(`person.${k}`), typeof v === 'string' ? valueName(k, v) : show(v)]),
+                [t('First seen'), x.created_at ? clock(Date.parse(x.created_at)) : ''],
+                [t('IDs'), x.distinct_ids.join('\n')],
               ]}
             />
           )}
@@ -63,7 +64,7 @@ export default function PersonPage() {
     </>
   );
   return (
-    <Page title={p ? nameOf(p) : 'Person'} about={p?.last_seen_at ? `Last seen ${ago(Date.parse(p.last_seen_at), Date.now())}` : ' '} back={{ title: 'People', href: '/people' }}>
+    <Page title={p ? nameOf(p) : t('Person')} about={p?.last_seen_at ? t('Last seen: {when}', { when: ago(Date.parse(p.last_seen_at), Date.now()) }) : ' '} back={{ title: t('People'), href: '/people' }}>
       <Beside side={about} width={384}>
           <Answer of={events} height={500}>
             {() => <View className="gap-4">{visits.map((v) => {
@@ -71,16 +72,16 @@ export default function PersonPage() {
               const start = v.events.at(-1)!.at;
               return (
                 <Section
-                  key={v.key} title={v.session ? `Visit, ${clock(start)}` : `Without a visit, ${clock(start)}`}
-                  about={[end > start ? length((end - start) / 1000) : '', `${v.events.length} ${v.events.length === 1 ? 'event' : 'events'}`].filter(Boolean).join(', ')}
-                  action={v.session && recorded.has(v.session) ? <Button size="sm" variant="outline" onPress={() => open(`/replay?id=${encodeURIComponent(v.session!)}`)}>Watch</Button> : null}
+                  key={v.key} title={v.session ? t('Visit, {time}', { time: clock(start) }) : t('Without a visit, {time}', { time: clock(start) })}
+                  about={[end > start ? length((end - start) / 1000) : '', counted(v.events.length, m('{n} event'), m('{n} events'))].filter(Boolean).join(', ')}
+                  action={v.session && recorded.has(v.session) ? <Button size="sm" variant="outline" onPress={() => open(`/replay?id=${encodeURIComponent(v.session!)}`)}>{t('Watch')}</Button> : null}
                 >
                   <EventList events={v.events} people={false} />
                 </Section>
               );
             })}</View>}
           </Answer>
-          {(events.data?.rows.length ?? 0) >= MOST ? <Text size="sm" muted>{`These are the newest ${MOST} events.`}</Text> : null}
+          {(events.data?.rows.length ?? 0) >= MOST ? <Text size="sm" muted>{t('These are the newest {n} events.', { n: MOST })}</Text> : null}
       </Beside>
     </Page>
   );

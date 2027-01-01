@@ -14,7 +14,7 @@ export function Segments<T extends string>({ of, value, onPick, label, width }: 
     (box.current as unknown as HTMLElement | null)?.querySelectorAll('[role=tab]').forEach((tab, i) => tab.setAttribute('aria-selected', String(i === at)));
   }, [at, of.length]);
   return (
-    <View ref={box} className="w-full" style={{ maxWidth: width }}>
+    <View ref={box} style={{ width, maxWidth: '100%' }}>
       <Tabs value={value} defaultValue={value} onValueChange={(v) => onPick(v as T)} size="sm" className="w-full">
         <Tabs.List accessibilityLabel={label}>
           {of.map((o) => <Tabs.Trigger key={o.id} value={o.id}>{o.label}</Tabs.Trigger>)}

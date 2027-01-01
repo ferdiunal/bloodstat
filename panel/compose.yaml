@@ -1,0 +1,34 @@
+# Bloodstat and its panel together. In this folder:
+#
+#   docker compose up -d
+#
+# The panel is at http://localhost:8080/panel then, and Bloodstat itself at http://localhost:8080.
+name: bloodstat
+
+services:
+  bloodstat:
+    image: bloodstat
+    build: ..
+    restart: unless-stopped
+    environment:
+      # Without one, Bloodstat makes a key and writes it into its log: docker compose logs bloodstat
+      BLOODSTAT_KEY: ${BLOODSTAT_KEY:-}
+    volumes:
+      - data:/data
+
+  panel:
+    image: bloodstat-panel
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - bloodstat
+    environment:
+      BLOODSTAT_URL: http://bloodstat:7777
+    ports:
+      # Only this computer gets in, such as a web server with a certificate. PANEL_ADDRESS=0.0.0.0:8080 lets everybody in.
+      - "${PANEL_ADDRESS:-127.0.0.1:8080}:8080"
+
+volumes:
+  data:
+    # The same one as in Bloodstat's own guide, so that what you have is still there.
+    name: bloodstat

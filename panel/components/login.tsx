@@ -4,12 +4,16 @@ import { Input } from 'panelui-native/components/input';
 import { Text } from 'panelui-native/primitives/text';
 import { useState } from 'react';
 import { Image, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { LANGUAGES, t } from '@/lib/i18n.ts';
+import { useLanguage } from '@/lib/language.tsx';
 import { useSession } from '@/lib/session.tsx';
+import { Segments } from './segments.tsx';
 
 const WEB = Platform.OS === 'web';
 
 export function Login({ address: known, why }: { address: string; why: string | null }) {
   const { signIn } = useSession();
+  const { language, choose } = useLanguage();
   const [address, setAddress] = useState(known);
   const [key, setKey] = useState('');
   const [wrong, setWrong] = useState(why);
@@ -38,16 +42,17 @@ export function Login({ address: known, why }: { address: string; why: string | 
           ) : null}
           {WEB ? null : (
             <Input
-              label="Address" placeholder="https://stats.yourcompany.com" value={address} onChangeText={setAddress}
-              description="You can also paste the whole link that Bloodstat prints when it starts."
+              label={t('Address')} placeholder="https://stats.yourcompany.com" value={address} onChangeText={setAddress}
+              description={t('You can also paste the whole link that Bloodstat prints when it starts.')}
               autoCapitalize="none" autoCorrect={false} keyboardType="url" textContentType="URL"
             />
           )}
           <Input
-            label="Key" placeholder="key_…" value={key} onChangeText={setKey} secureTextEntry autoCapitalize="none" autoCorrect={false}
-            autoComplete="current-password" description="Bloodstat prints it when it starts, and it is on the page Set up." onSubmitEditing={() => void enter()}
+            label={t('Key')} placeholder="key_…" value={key} onChangeText={setKey} secureTextEntry autoCapitalize="none" autoCorrect={false}
+            autoComplete="current-password" description={t('Bloodstat prints it when it starts, and it is on the page Set up.')} onSubmitEditing={() => void enter()}
           />
-          <Button size="lg" loading={busy} disabled={WEB ? !key.trim() : !address.trim()} onPress={() => void enter()}>Sign in</Button>
+          <Button size="lg" loading={busy} disabled={WEB ? !key.trim() : !address.trim()} onPress={() => void enter()}>{t('Sign in')}</Button>
+          <View className="items-center pt-2"><Segments of={LANGUAGES} value={language} onPick={choose} label={t('Language')} width={200} /></View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

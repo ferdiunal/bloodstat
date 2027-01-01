@@ -1,5 +1,7 @@
 // Talks to Bloodstat's API, which has the same addresses and fields as PostHog's.
 
+import { t } from './i18n.ts';
+
 export class ApiError extends Error {
   readonly status: number;
   constructor(message: string, status: number) {
@@ -63,6 +65,8 @@ export interface Issue {
   first_seen: string; last_seen: string; occurrences: number; users: number; source: string | null;
 }
 
+export interface PropertyName { name: string; property_type: string | null }
+
 export interface Recording {
   id: string; distinct_id: string; recording_duration: number; start_time: string; click_count: number;
   keypress_count: number; console_error_count: number; start_url: string | null; ongoing: boolean;
@@ -75,7 +79,7 @@ export interface EventDetail {
 
 /** A chart on the overview. `source` is there if it is one in SQL. */
 export interface SavedQuery {
-  kind: string; source?: { kind: string; query: string }; display?: string; interval?: string; bloodstat_page?: string;
+  kind: string; source?: { kind: string; query: string }; display?: string; interval?: string; bloodstat_page?: string; properties?: unknown;
   series?: { event?: string | null; math?: string; properties?: { key: string; value?: unknown }[] }[];
   dateRange?: { date_from?: string | null }; breakdownFilter?: { breakdown?: unknown };
   funnelsFilter?: { funnelWindowInterval?: number; funnelWindowIntervalUnit?: string };
@@ -122,7 +126,7 @@ export class Api {
       });
     } catch (e) {
       if (signal?.aborted) throw e;
-      throw new ApiError("Bloodstat doesn't answer. Is it running, and are you online?", 0);
+      throw new ApiError(t("Bloodstat doesn't answer. Is it running, and are you online?"), 0);
     }
     if (r.status === 204) return undefined as T;
     const text = await r.text();
@@ -130,12 +134,12 @@ export class Api {
     try {
       json = JSON.parse(text);
     } catch {
-      throw new ApiError(`There is something else than Bloodstat at ${this.base || 'this address'}.`, r.ok ? 404 : r.status);
+      throw new ApiError(t('There is something else than Bloodstat at {address}.', { address: this.base || t('this address') }), r.ok ? 404 : r.status);
     }
     if (r.ok) return json as T;
     if (r.status === 401) this.onRefused();
     const detail = (json as { detail?: unknown }).detail;
-    throw new ApiError(typeof detail === 'string' ? detail : `Bloodstat answered with ${r.status}.`, r.status);
+    throw new ApiError(typeof detail === 'string' ? detail : t('Bloodstat answered with {status}.', { status: r.status }), r.status);
   }
 
   get = <T,>(path: string, query?: Query, signal?: AbortSignal) => this.send<T>('GET', `${PROJECT}${path}${search(query)}`, undefined, signal);

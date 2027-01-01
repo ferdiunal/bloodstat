@@ -1,38 +1,35 @@
 // The questions that the panel asks in SQL. Those of the overview are the same as on Bloodstat's own overview, in
 // ../src/pages.blood, so that both show the same numbers.
+import { m } from './i18n.ts';
+import type { Sort } from './table.ts';
 import { DAY, HOUR, readWall, type Span } from './time.ts';
+import { columnSql, EVENTS, quote, sortSql } from './where.ts';
 
-/** A text in SQL. The same rules as `quote` in pages.blood. */
-export const quote = (s: string): string => `'${s.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`;
+export { quote };
 
-/** What somebody clicked on: a property, or `event`, and its value. Null stands for no value. */
-export interface Filter { key: string; value: string | null }
-
-export const column = (key: string): string => (key === 'event' ? 'event' : `properties[${quote(key)}]`);
-
-export const filterSql = (filters: Filter[]): string =>
-  filters.map((f) => ` AND ${column(f.key)} ${f.value === null ? 'IS NULL' : `= ${quote(f.value)}`}`).join('');
+/** A column of an event: a property, or one of the few that all events have. */
+export const column = (key: string): string => columnSql(key, EVENTS);
 
 const moment = (ms: number): string => `toDateTime(${Math.floor(ms / 1000)})`;
 
-export interface Periods { now: string; before: string | null }
+/** The conditions for a span and for the time of the same length before it. `time` and `timeBefore` are without the filters. */
+export interface Periods { now: string; before: string | null; time: string; timeBefore: string | null }
 
-/** The conditions for a span and for the time of the same length before it. */
-export function periods(s: Span, filters: Filter[]): Periods {
+/** `more`: what somebody filters by, as a condition. */
+export function periods(s: Span, more = ''): Periods {
   const long = s.now - s.from;
-  const more = filterSql(filters);
-  return {
-    now: `timestamp >= ${moment(s.from)}${more}`,
-    before: s.name === 'all' ? null : `timestamp >= ${moment(s.from - long)} AND timestamp < ${moment(s.from)}${more}`,
-  };
+  const and = more ? ` AND ${more}` : '';
+  const time = `timestamp >= ${moment(s.from)}`;
+  const timeBefore = s.name === 'all' ? null : `timestamp >= ${moment(s.from - long)} AND timestamp < ${moment(s.from)}`;
+  return { now: time + and, before: timeBefore === null ? null : timeBefore + and, time, timeBefore };
 }
 
 export type Metric = 'visitors' | 'views' | 'visits';
 
 export const METRICS: Record<Metric, { label: string; sql: string }> = {
-  visitors: { label: 'Visitors', sql: 'uniq(person_id)' },
-  views: { label: 'Page views', sql: "countIf(event = '$pageview')" },
-  visits: { label: 'Visits', sql: 'uniq($session_id)' },
+  visitors: { label: m('Visitors'), sql: 'uniq(person_id)' },
+  views: { label: m('Page views'), sql: "countIf(event = '$pageview')" },
+  visits: { label: m('Visits'), sql: 'uniq($session_id)' },
 };
 
 export const totalsSql = (where: string): string =>
@@ -40,9 +37,8 @@ export const totalsSql = (where: string): string =>
 
 /** How many visits there were, how long they took in seconds, and which part of them saw one page at most. With a filter
  *  on a page or a source these are whole visits, also what happened on other pages. */
-export function visitsSql(where: string, filters: Filter[]): string {
-  const time = filters.length ? where.slice(0, where.length - filterSql(filters).length) : where;
-  const only = filters.length ? ` AND $session_id IN (SELECT $session_id FROM events WHERE ${where} AND $session_id IS NOT NULL)` : '';
+export function visitsSql(time: string, more = ''): string {
+  const only = more ? ` AND $session_id IN (SELECT $session_id FROM events WHERE ${time} AND ${more} AND $session_id IS NOT NULL)` : '';
   return `SELECT count(), avg(seconds), countIf(views <= 1) / count() FROM (SELECT $session_id AS visit, (max(toUnixTimestamp64Milli(timestamp)) - min(toUnixTimestamp64Milli(timestamp))) / 1000 AS seconds, countIf(event = '$pageview') AS views FROM events WHERE ${time} AND $session_id IS NOT NULL${only} GROUP BY visit)`;
 }
 
@@ -72,13 +68,13 @@ export const topSql = (key: string, where: string, limit = 8): string =>
   `SELECT ${column(key)} AS name, uniq(person_id) AS visitors FROM events WHERE ${where} GROUP BY name ORDER BY visitors DESC LIMIT ${limit}`;
 
 export const TOP_LISTS: { key: string; title: string; only: string }[] = [
-  { key: '$pathname', title: 'Pages', only: " AND event = '$pageview'" },
-  { key: '$referring_domain', title: 'Sources', only: ' AND properties.$referring_domain IS NOT NULL' },
-  { key: 'event', title: 'Events', only: " AND event NOT IN ('$pageview', '$pageleave', '$web_vitals')" },
+  { key: '$pathname', title: m('Pages'), only: " AND event = '$pageview'" },
+  { key: '$referring_domain', title: m('Sources'), only: ' AND properties.$referring_domain IS NOT NULL' },
+  { key: 'event', title: m('Events'), only: " AND event NOT IN ('$pageview', '$pageleave', '$web_vitals')" },
   // Events from a server have no browser.
-  { key: '$browser', title: 'Browsers', only: ' AND properties.$browser IS NOT NULL' },
-  { key: '$device_type', title: 'Devices', only: ' AND properties.$device_type IS NOT NULL' },
-  { key: '$timezone', title: 'Time zones', only: ' AND properties.$timezone IS NOT NULL' },
+  { key: '$browser', title: m('Browsers'), only: ' AND properties.$browser IS NOT NULL' },
+  { key: '$device_type', title: m('Devices'), only: ' AND properties.$device_type IS NOT NULL' },
+  { key: '$timezone', title: m('Time zones'), only: ' AND properties.$timezone IS NOT NULL' },
 ];
 
 /** When people are here: a row for each day of the week and hour. */
@@ -93,13 +89,15 @@ const EVENT_COLUMNS =
 export interface EventRow {
   id: string; at: number; event: string; distinctId: string; page: string | null; about: string | null;
   browser: string | null; name: string | null; person: number; session: string | null;
+  /** The columns that somebody added to the table, in their order. */
+  more: unknown[];
 }
 
 export function readEvent(r: unknown[]): EventRow {
   const text = (x: unknown) => (x === null || x === undefined || x === '' ? null : String(x));
   return {
     id: String(r[0]), at: Number(r[1]), event: String(r[2]), distinctId: String(r[3]), page: text(r[4]),
-    about: text(r[6]) ?? text(r[5]), browser: text(r[7]), name: text(r[8]), person: Number(r[9]), session: text(r[10]),
+    about: text(r[6]) ?? text(r[5]), browser: text(r[7]), name: text(r[8]), person: Number(r[9]), session: text(r[10]), more: r.slice(11),
   };
 }
 
@@ -113,3 +111,7 @@ export function eventsSql({ event, person, where, limit = 100 }: { event?: strin
   ].filter((x) => x !== null);
   return `SELECT ${EVENT_COLUMNS} FROM events WHERE ${all.join(' AND ')} ORDER BY timestamp DESC LIMIT ${limit}`;
 }
+
+/** One page of events in any order, with more of their properties. */
+export const eventPageSql = ({ where, sort, more, size, page }: { where: string; sort: Sort[]; more: string[]; size: number; page: number }): string =>
+  `SELECT ${[EVENT_COLUMNS, ...more.map(column)].join(', ')} FROM events WHERE ${where}${sortSql(sort.length ? sort : [{ column: 'timestamp', down: true }], EVENTS, 'uuid')} LIMIT ${size} OFFSET ${(page - 1) * size}`;

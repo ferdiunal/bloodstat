@@ -114,7 +114,15 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const port = Number(process.env.PORT ?? 8080);
   const host = process.env.HOST ?? '127.0.0.1';
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
-  makeServer({ dir, target }).listen(port, host, () => {
+  const server = makeServer({ dir, target }).listen(port, host, () => {
     console.log(`\n  The panel is at http://localhost:${port}${BASE}\n  Bloodstat is at ${target.origin}\n`);
   });
+  // In a container nobody else ends it, and Docker would wait for ten seconds. What is under way may finish.
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, () => {
+      server.close(() => process.exit(0));
+      server.closeIdleConnections();
+      setTimeout(() => process.exit(0), 3000).unref();
+    });
+  }
 }

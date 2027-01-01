@@ -1,18 +1,18 @@
 import { keepPreviousData, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import type { Api, Table } from './api.ts';
 import { useBloodstat } from './session.tsx';
-import type { Filter } from './sql.ts';
+import type { Params } from './table.ts';
 import { spanOf, type RangeName, type Span } from './time.ts';
 
 interface View {
   range: RangeName;
   setRange: (r: RangeName) => void;
-  filters: Filter[];
-  toggleFilter: (f: Filter) => void;
-  clearFilters: () => void;
+  /** The filters of the page that was open last, so that the next one can begin with them. They are in its address. */
+  kept: () => Params;
+  keep: (p: Params) => void;
   /** The moment up to which the pages count. It moves on once a minute, so that not every question is a new one. */
   now: number;
   refresh: () => Promise<void>;
@@ -20,10 +20,9 @@ interface View {
 
 const Context = createContext<View | null>(null);
 
-/** What all pages have in common: the time they are about, and what somebody filtered by. */
+/** What all pages have in common: the time they are about. */
 export function ViewProvider({ children }: { children: ReactNode }) {
   const [range, setRange] = useState<RangeName>('30d');
-  const [filters, setFilters] = useState<Filter[]>([]);
   const [now, setNow] = useState(() => Date.now());
   const queries = useQueryClient();
 
@@ -34,20 +33,16 @@ export function ViewProvider({ children }: { children: ReactNode }) {
     return () => { clearInterval(timer); back.remove(); };
   }, []);
 
-  const toggleFilter = useCallback((f: Filter) => setFilters((all) =>
-    all.some((x) => x.key === f.key && x.value === f.value)
-      ? all.filter((x) => x.key !== f.key || x.value !== f.value)
-      // Two values of the same property never fit together.
-      : [...all.filter((x) => x.key !== f.key), f]), []);
-
-  const clearFilters = useCallback(() => setFilters([]), []);
+  const last = useRef<Params>({});
+  const kept = useCallback(() => last.current, []);
+  const keep = useCallback((p: Params) => { last.current = p; }, []);
 
   const refresh = useCallback(async () => {
     setNow(Date.now());
     await queries.invalidateQueries({ refetchType: 'active' });
   }, [queries]);
 
-  const value = useMemo(() => ({ range, setRange, filters, toggleFilter, clearFilters, now, refresh }), [range, filters, toggleFilter, clearFilters, now, refresh]);
+  const value = useMemo(() => ({ range, setRange, kept, keep, now, refresh }), [range, kept, keep, now, refresh]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

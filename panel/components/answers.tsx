@@ -3,10 +3,11 @@ import { Badge } from 'panelui-native/components/badge';
 import { Text } from 'panelui-native/primitives/text';
 import { useMemo } from 'react';
 import { ScrollView, View } from 'react-native';
-import { dayName, eventName, length, percent, pretty, show } from '@/lib/format.ts';
+import { dayName, eventName, length, percent, pointName, pretty, show } from '@/lib/format.ts';
+import { t } from '@/lib/i18n.ts';
 import { averageRetention, type Every, type FunnelPart, type Interval, type KeptRow, type Line } from '@/lib/insights.ts';
 import type { Table } from '@/lib/api.ts';
-import { DAY, HOUR, readWall } from '@/lib/time.ts';
+import { HOUR, readWall } from '@/lib/time.ts';
 import { TimeChart, type Colour } from './charts.tsx';
 import { Bars } from './lists.tsx';
 import { Nothing } from './page.tsx';
@@ -19,7 +20,7 @@ export function FunnelView({ parts, steps }: { parts: FunnelPart[]; steps: strin
     <View className="gap-6">
       {parts.map((part, p) => (
         <View key={part.name || p} className="gap-3">
-          {parts.length > 1 || part.name ? <Text weight="semibold">{part.name || '(none)'}</Text> : null}
+          {parts.length > 1 || part.name ? <Text weight="semibold">{part.name || t('(none)')}</Text> : null}
           {part.steps.map((s, i) => {
             const lost = (part.steps[i - 1]?.people ?? s.people) - s.people;
             return (
@@ -28,12 +29,12 @@ export function FunnelView({ parts, steps }: { parts: FunnelPart[]; steps: strin
                   <Text weight="medium" numberOfLines={1} className="shrink"><Text muted>{i + 1}  </Text>{stepName(steps[i] ?? '')}</Text>
                   <Text weight="semibold" className="tabular-nums">{pretty(s.people)}<Text muted>{`  ${percent(s.share)}`}</Text></Text>
                 </View>
-                <View className="h-7 overflow-hidden rounded-md bg-muted" accessibilityLabel={`${percent(s.share)} came this far`}>
+                <View className="h-7 overflow-hidden rounded-md bg-muted" accessibilityLabel={t('{share} came this far', { share: percent(s.share) })}>
                   <View className="h-full rounded-md bg-chart-1" style={{ width: `${s.people > 0 ? Math.max(0.5, s.share * 100) : 0}%` }} />
                 </View>
                 {i > 0 ? (
                   <Text size="sm" muted>
-                    {`${percent(s.stepShare)} went on${s.median !== null ? `, usually within ${length(s.median)}` : ''}. ${pretty(lost)} stopped here.`}
+                    {`${s.median !== null ? t('{share} went on, usually within {time}.', { share: percent(s.stepShare), time: length(s.median) }) : t('{share} went on.', { share: percent(s.stepShare) })} ${t('{n} stopped here.', { n: pretty(lost) })}`}
                   </Text>
                 ) : null}
               </View>
@@ -67,12 +68,12 @@ export function RetentionView({ rows, every }: { rows: KeptRow[]; every: Every }
     <ScrollView horizontal showsHorizontalScrollIndicator={false}>
       <View className="gap-0.5">
         <View className="flex-row items-center gap-0.5">
-          <Text size="sm" muted className="w-20">{every === 'Month' ? 'Month of' : every === 'Week' ? 'Week of' : 'Day'}</Text>
-          <Text size="sm" muted className="w-16 pr-3 text-right">People</Text>
-          {Array.from({ length: width }, (_, k) => <Text key={k} size="sm" muted className="w-14 text-center">{k === 0 ? 'Start' : `+${k}`}</Text>)}
+          <Text size="sm" muted className="w-20">{every === 'Month' ? t('Month of') : every === 'Week' ? t('Week of') : t('Day')}</Text>
+          <Text size="sm" muted className="w-16 pr-3 text-right">{t('People')}</Text>
+          {Array.from({ length: width }, (_, k) => <Text key={k} size="sm" muted className="w-14 text-center">{k === 0 ? t('First') : `+${k}`}</Text>)}
         </View>
         <View className="flex-row items-center gap-0.5">
-          <Text size="sm" weight="semibold" className="w-20">All</Text>
+          <Text size="sm" weight="semibold" className="w-20">{t('All')}</Text>
           <Text size="sm" weight="semibold" className="w-16 pr-3 text-right tabular-nums">{pretty(rows.reduce((n, r) => n + r.people, 0))}</Text>
           {average.map((s, k) => cell(s, k, `a${k}`))}
         </View>
@@ -88,14 +89,12 @@ export function RetentionView({ rows, every }: { rows: KeptRow[]; every: Every }
   );
 }
 
-const LONG: Record<Interval, number> = { hour: HOUR, day: DAY, week: 7 * DAY, month: 28 * DAY };
-
 export function TrendsView({ days, lines, interval, height }: { days: string[]; lines: Line[]; interval: Interval; height?: number }) {
   const times = useMemo(() => days.map(readWall), [days]);
   const curves = useMemo(() => lines.map((l, i) => ({ key: l.key, name: l.name, data: l.data, colour: (i + 1) as Colour })), [lines]);
-  if (!lines.length || !days.length) return <Nothing title="Nothing in this period" />;
-  const nameOf = (t: number) => (LONG[interval] === HOUR ? show(new Date(t).toISOString().slice(5, 16).replace('T', ', ')) : interval === 'day' ? dayName(t) : `${interval === 'week' ? 'Week' : 'Month'} of ${dayName(t)}`);
-  return <TimeChart curves={curves} times={times} nameOf={nameOf} height={height} label="Trend" />;
+  if (!lines.length || !days.length) return <Nothing title={t('Nothing in this period')} />;
+  const nameOf = (at: number) => (interval === 'hour' ? pointName(at, HOUR) : interval === 'day' ? dayName(at) : interval === 'week' ? t('Week of {day}', { day: dayName(at) }) : t('Month of {day}', { day: dayName(at) }));
+  return <TimeChart curves={curves} times={times} nameOf={nameOf} height={height} label={t('Trend')} />;
 }
 
 export type Look = 'table' | 'line' | 'bars' | 'number';
@@ -128,7 +127,7 @@ export function TableView({ table, rows = 100 }: { table: Table; rows?: number }
           <View key={k} className="flex-row border-b border-border">
             {r.map((v, i) => (
               <Text key={i} size="sm" selectable numberOfLines={2} muted={v === null} className={`grow px-2 py-2 ${right[i] ? 'text-right tabular-nums' : ''}`} style={{ width: widths[i] }}>
-                {v === null ? 'none' : show(v)}
+                {v === null ? t('none') : show(v)}
               </Text>
             ))}
           </View>
@@ -145,15 +144,15 @@ export function SqlView({ table, look, rows, height = 240 }: { table: Table; loo
     times: byTime.map((r) => readWall(String(r[0]))),
     curves: table.columns.slice(1, 6).map((name, i) => ({ key: `c${i}`, name, data: byTime.map((r) => Number(r[i + 1]) || 0), colour: (i + 1) as Colour })),
   } : null), [byTime, table]);
-  if (!table.rows.length) return <Nothing title="No rows" />;
+  if (!table.rows.length) return <Nothing title={t('No rows')} />;
   if (look === 'number') return <Text size="3xl" weight="bold" className="tabular-nums">{show(table.rows[0]![0])}</Text>;
   if (look === 'bars') {
-    return <Bars bars={table.rows.slice(0, 30).map((r, i) => ({ id: String(i), name: show(r[0]) || '(none)', value: Number(r[1]) || 0, shown: show(r[1]) }))} />;
+    return <Bars bars={table.rows.slice(0, 30).map((r, i) => ({ id: String(i), name: show(r[0]) || t('(none)'), value: Number(r[1]) || 0, shown: show(r[1]) }))} />;
   }
   if (look === 'line') {
-    if (!chart || !chart.curves.length) return <Nothing title="No times to draw">A line needs a time in the first column and numbers in the others.</Nothing>;
+    if (!chart || !chart.curves.length) return <Nothing title={t('No times to draw')}>{t('A line needs a time in the first column and numbers in the others.')}</Nothing>;
     const whole = chart.curves.every((c) => c.data.every(Number.isInteger));
-    return <TimeChart curves={chart.curves} times={chart.times} whole={whole} format={show} height={height} nameOf={(t) => new Date(t).toISOString().slice(0, 16).replace('T', ', ').replace(', 00:00', '')} label={table.columns.slice(1).join(', ')} />;
+    return <TimeChart curves={chart.curves} times={chart.times} whole={whole} format={show} height={height} nameOf={(at) => new Date(at).toISOString().slice(0, 16).replace('T', ', ').replace(', 00:00', '')} label={table.columns.slice(1).join(', ')} />;
   }
   return <TableView table={table} rows={rows} />;
 }

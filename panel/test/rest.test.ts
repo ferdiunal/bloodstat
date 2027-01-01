@@ -4,6 +4,9 @@ import { Api, readAddress, type Flag } from '../lib/api.ts';
 import { framesOf } from '../lib/errors.ts';
 import { liftOf, valueOf } from '../lib/experiments.ts';
 import { conditionsOf, reachOf, withShare } from '../lib/flags.ts';
+import { setLanguage } from '../lib/i18n.ts';
+
+setLanguage('en');
 
 test('addresses that people type and paste', () => {
   assert.deepEqual(readAddress(' stats.example.com '), { base: 'https://stats.example.com', key: null });

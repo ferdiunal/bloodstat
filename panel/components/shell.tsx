@@ -4,8 +4,10 @@ import { Text } from 'panelui-native/primitives/text';
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { Image, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useSql } from '@/lib/data.tsx';
+import { useSql, useView } from '@/lib/data.tsx';
 import { pretty } from '@/lib/format.ts';
+import { m, t } from '@/lib/i18n.ts';
+import { linkOf } from '@/lib/insights.ts';
 import { LIVE_SQL } from '@/lib/sql.ts';
 import Activity from 'lucide-react-native/icons/activity';
 import Bug from 'lucide-react-native/icons/bug';
@@ -31,29 +33,29 @@ interface Place { href: string; title: string; icon: Icon }
 
 const GROUPS: Place[][] = [
   [
-    { href: '/', title: 'Overview', icon: LayoutDashboard },
-    { href: '/events', title: 'Live events', icon: Activity },
+    { href: '/', title: m('Overview'), icon: LayoutDashboard },
+    { href: '/events', title: m('Live events'), icon: Activity },
   ],
   [
-    { href: '/trends', title: 'Trends', icon: TrendingUp },
-    { href: '/funnels', title: 'Funnels', icon: Filter },
-    { href: '/retention', title: 'Retention', icon: Repeat },
-    { href: '/replays', title: 'Replays', icon: CirclePlay },
+    { href: '/trends', title: m('Trends'), icon: TrendingUp },
+    { href: '/funnels', title: m('Funnels'), icon: Filter },
+    { href: '/retention', title: m('Retention'), icon: Repeat },
+    { href: '/replays', title: m('Replays'), icon: CirclePlay },
   ],
   [
-    { href: '/people', title: 'People', icon: Users },
-    { href: '/cohorts', title: 'Cohorts', icon: UsersRound },
+    { href: '/people', title: m('People'), icon: Users },
+    { href: '/cohorts', title: m('Cohorts'), icon: UsersRound },
   ],
   [
-    { href: '/flags', title: 'Flags', icon: Flag },
-    { href: '/experiments', title: 'Experiments', icon: FlaskConical },
-    { href: '/surveys', title: 'Surveys', icon: MessageSquare },
+    { href: '/flags', title: m('Flags'), icon: Flag },
+    { href: '/experiments', title: m('Experiments'), icon: FlaskConical },
+    { href: '/surveys', title: m('Surveys'), icon: MessageSquare },
   ],
   [
-    { href: '/errors', title: 'Errors', icon: Bug },
-    { href: '/ai', title: 'AI costs', icon: Sparkles },
-    { href: '/sql', title: 'SQL', icon: Terminal },
-    { href: '/settings', title: 'Settings', icon: Settings },
+    { href: '/errors', title: m('Errors'), icon: Bug },
+    { href: '/ai', title: m('AI costs'), icon: Sparkles },
+    { href: '/sql', title: m('SQL'), icon: Terminal },
+    { href: '/settings', title: m('Settings'), icon: Settings },
   ],
 ];
 
@@ -61,10 +63,18 @@ const BOTTOM = ['/', '/events', '/errors', '/flags'];
 
 const isAt = (path: string, href: string): boolean => (href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`));
 
+/** These pages are all about events, so the filters of one make sense on the next. */
+const FILTERED = ['/', '/events', '/trends', '/funnels', '/retention', '/ai'];
+
 /** In a browser, going back should lead to the page before. On a phone, pages of the same rank shouldn't pile up. */
 function useGo(): (href: string) => void {
   const router = useRouter();
-  return (href) => (Platform.OS === 'web' ? router.navigate(href as never) : router.dismissTo(href as never));
+  const { kept } = useView();
+  return (href) => {
+    const to = FILTERED.includes(href) ? linkOf(href, kept()) : href;
+    if (Platform.OS === 'web') router.navigate(to as never);
+    else router.dismissTo(to as never);
+  };
 }
 
 function Places({ onGo }: { onGo: (href: string) => void }) {
@@ -80,7 +90,7 @@ function Places({ onGo }: { onGo: (href: string) => void }) {
             className={`min-h-10 flex-row items-center gap-3 rounded-lg px-3 active:opacity-70 web:hover:bg-nav-on ${here ? 'bg-nav-on' : ''}`}
           >
             <Icon size={17} color={here ? ink['nav-on-ink'] : ink['nav-ink']} />
-            <Text weight="medium" className={here ? 'text-nav-on-ink' : 'text-nav-ink'}>{title}</Text>
+            <Text weight="medium" className={here ? 'text-nav-on-ink' : 'text-nav-ink'}>{t(title)}</Text>
           </Pressable>
         );
       })}
@@ -103,7 +113,7 @@ function HereNow() {
   return (
     <View className="flex-row items-center gap-2 px-3">
       <View className={`h-2 w-2 rounded-full ${n > 0 ? 'bg-primary' : 'bg-nav-ink opacity-40'}`} />
-      <Text size="sm" className="text-nav-ink">{live.data ? `${pretty(n)} here now` : ' '}</Text>
+      <Text size="sm" className="text-nav-ink">{live.data ? t('{n} here now', { n: pretty(n) }) : ' '}</Text>
     </View>
   );
 }
@@ -144,8 +154,8 @@ export function Shell({ children }: { children: ReactNode }) {
     <View className="flex-1 bg-background">
       <View className="min-h-0 flex-1">{children}</View>
       <View className="flex-row bg-nav" style={{ paddingBottom: insets.bottom }}>
-        {bottom.map((p) => tab(p.href, p.title === 'Live events' ? 'Live' : p.title, p.icon, isAt(path, p.href), () => go(p.href), 'link'))}
-        {tab('more', 'More', Menu, elsewhere, () => setOpen(true), 'button')}
+        {bottom.map((p) => tab(p.href, p.href === '/events' ? t('Live') : t(p.title), p.icon, isAt(path, p.href), () => go(p.href), 'link'))}
+        {tab('more', t('Menu'), Menu, elsewhere, () => setOpen(true), 'button')}
       </View>
       <Drawer open={open} onOpenChange={setOpen}>
         <Drawer.Content side="start" size="sm" showClose={false} className="bg-nav">

@@ -11,7 +11,8 @@ import { Bars } from '@/components/lists.tsx';
 import { Answer, Nothing, Page, Section, useWide } from '@/components/page.tsx';
 import type { Flag } from '@/lib/api.ts';
 import { useAsk, useSql } from '@/lib/data.tsx';
-import { pretty, show } from '@/lib/format.ts';
+import { percent, pretty, show } from '@/lib/format.ts';
+import { m, t } from '@/lib/i18n.ts';
 import { conditionsOf, withShare } from '@/lib/flags.ts';
 import { quote } from '@/lib/sql.ts';
 
@@ -24,16 +25,16 @@ function Group({ flag, at }: { flag: Flag; at: number }) {
   const conditions = conditionsOf(group);
   return (
     <View className="gap-3">
-      <Text size="sm">{conditions.length ? `People where ${conditions.join(' and ')}` : 'Everybody'}{group.variant ? `, who get ${group.variant}` : ''}</Text>
+      <Text size="sm">{conditions.length ? t('People where {conditions}', { conditions: conditions.join(` ${t('and')} `) }) : t('Everybody')}{group.variant ? `. ${t('They get {variant}.', { variant: group.variant })}` : ''}</Text>
       <Slider
-        label="Part that gets it" min={0} max={100} step={1} value={share} onValueChange={setShare} showValue formatValue={(v) => `${v}%`} disabled={busy}
-        onValueCommit={(v) => { if (v !== saved) void act((api) => api.patch(`feature_flags/${flag.id}/`, withShare(flag, at, v)), `${v}% get ${flag.key} now`).then((ok) => { if (!ok) setShare(saved); }); }}
+        label={t('Part that gets it')} min={0} max={100} step={1} value={share} onValueChange={setShare} showValue formatValue={(v) => percent(v / 100)} disabled={busy}
+        onValueCommit={(v) => { if (v !== saved) void act((api) => api.patch(`feature_flags/${flag.id}/`, withShare(flag, at, v)), t('{share} get {flag} now', { share: percent(v / 100), flag: flag.key })).then((ok) => { if (!ok) setShare(saved); }); }}
       />
     </View>
   );
 }
 
-const ANSWERS: Record<string, string> = { true: 'On', false: 'Off' };
+const ANSWERS: Record<string, string> = { true: m('On'), false: m('Off') };
 
 export default function FlagPage() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -49,12 +50,12 @@ export default function FlagPage() {
   const groups = flag?.filters.groups ?? [];
   return (
     <Page
-      title={flag?.key ?? 'Flag'} about={flag?.name || ' '} back={{ title: 'Flags', href: '/flags' }}
+      title={flag?.key ?? t('Flag')} about={flag?.name || ' '} back={{ title: t('Flags'), href: '/flags' }}
       actions={flag ? (
         <View className="flex-row items-center gap-4">
-          <Button size="sm" variant="outline" onPress={() => open(`/flag?id=${flag.id}`)}>Edit in Bloodstat</Button>
-          <Text size="sm">{flag.active ? 'On' : 'Off'}</Text>
-          <Switch value={flag.active} disabled={busy} accessibilityLabel={`${flag.key} is on`} onValueChange={(active) => void act((api) => api.patch(`feature_flags/${flag.id}/`, { active }), `${flag.key} is ${active ? 'on' : 'off'}`)} />
+          <Button size="sm" variant="outline" onPress={() => open(`/flag?id=${flag.id}`)}>{t('Edit in Bloodstat')}</Button>
+          <Text size="sm">{flag.active ? t('On') : t('Off')}</Text>
+          <Switch value={flag.active} disabled={busy} accessibilityLabel={t('{flag} is on', { flag: flag.key })} onValueChange={(active) => void act((api) => api.patch(`feature_flags/${flag.id}/`, { active }), active ? t('{flag} is on', { flag: flag.key }) : t('{flag} is off', { flag: flag.key }))} />
         </View>
       ) : null}
     >
@@ -62,25 +63,25 @@ export default function FlagPage() {
         {(f) => (
           <View className={wide ? 'flex-row items-start gap-4' : 'gap-4'}>
             <View className={wide ? 'min-w-0 flex-1 gap-4' : 'gap-4'}>
-              <Section title="Who gets it" about={groups.length > 1 ? 'Somebody gets it if they fit into one of these groups.' : undefined}>
+              <Section title={t('Who gets it')} about={groups.length > 1 ? t('Somebody gets it if they fit into one of these groups.') : undefined}>
                 {groups.length ? groups.map((_, i) => (
                   <View key={i} className={i > 0 ? 'border-t border-border pt-4' : ''}><Group flag={f} at={i} /></View>
-                )) : <Nothing title="Nobody">This flag has no group of people.</Nothing>}
-                {f.creation_context === 'experiments' ? <Text size="sm" muted>An experiment uses this flag. A change here changes who takes part.</Text> : null}
+                )) : <Nothing title={t('Nobody')}>{t('This flag has no group of people.')}</Nothing>}
+                {f.creation_context === 'experiments' ? <Text size="sm" muted>{t('An experiment uses this flag. A change here changes who takes part.')}</Text> : null}
               </Section>
               {variants.length ? (
-                <Section title="Variants">
-                  <Bars bars={variants.map((v) => ({ id: v.key, name: v.key, about: v.name, value: v.rollout_percentage, shown: `${v.rollout_percentage}%` }))} />
+                <Section title={t('Variants')}>
+                  <Bars bars={variants.map((v) => ({ id: v.key, name: v.key, about: v.name, value: v.rollout_percentage, shown: percent(v.rollout_percentage / 100) }))} />
                 </Section>
               ) : null}
             </View>
             <View className={wide ? 'w-[420px] gap-4' : 'gap-4'}>
-              <Section title="What people got" about="In the last 30 days">
-                <Answer of={used} height={90} isEmpty={(t) => t.rows.length === 0} empty={<Nothing title="Nobody asked for it" />}>
-                  {(t) => <Bars bars={t.rows.map((r) => ({ id: String(r[0]), name: ANSWERS[String(r[0])] ?? show(r[0]), value: Number(r[1]), shown: pretty(Number(r[1])) }))} />}
+              <Section title={t('What people got')} about={t('In the last 30 days')}>
+                <Answer of={used} height={90} isEmpty={(x) => x.rows.length === 0} empty={<Nothing title={t('Nobody asked for it')} />}>
+                  {(x) => <Bars bars={x.rows.map((r) => ({ id: String(r[0]), name: String(r[0]) in ANSWERS ? t(ANSWERS[String(r[0])]!) : show(r[0]), value: Number(r[1]), shown: pretty(Number(r[1])) }))} />}
                 </Answer>
               </Section>
-              <Section title="In your code">
+              <Section title={t('In your code')}>
                 <CodeBlock language="js" code={variants.length ? `const variant = posthog.getFeatureFlag('${f.key}')` : `if (posthog.isFeatureEnabled('${f.key}')) {\n  // …\n}`} />
               </Section>
             </View>

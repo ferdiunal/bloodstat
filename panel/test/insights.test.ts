@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { averageRetention, funnelQuery, linkTo, readFunnel, readRetention, readTrends, retentionQuery, stepFrom, trendsQuery } from '../lib/insights.ts';
+import { setLanguage } from '../lib/i18n.ts';
+
+setLanguage('en');
 
 test('a funnel with and without a split', () => {
   const steps = [{ count: 100, median_conversion_time: null }, { count: 40, median_conversion_time: 12 }, { count: 10, median_conversion_time: 60 }];

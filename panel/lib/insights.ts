@@ -1,6 +1,10 @@
 // Funnels, retention and trends, in the form of PostHog's questions, which Bloodstat's API takes as they are.
 
 import type { SavedQuery } from './api.ts';
+import { m, t } from './i18n.ts';
+import { filterParams, isDate, isWhole, type Params, type Kind, type Rule } from './table.ts';
+import { EVENTS } from './where.ts';
+import { DAY } from './time.ts';
 
 export interface Step { event: string; page?: string }
 
@@ -16,22 +20,83 @@ const node = (s: Step) => ({
 /** "All" has a name of its own in a question. */
 const since = (range: string): string => (range === 'all' ? 'all' : `-${range}`);
 
+interface Condition { key: string; type: 'event' | 'person'; operator: string; value?: unknown }
+interface Group { type: 'AND' | 'OR'; values: (Condition | Group)[] }
+
+/** Whether a filter can be a part of a question. What an event is called, when it was and who did it are no properties. */
+export const isAskable = (r: Rule): boolean => !Object.hasOwn(EVENTS, r.column);
+
+const SIGNS = { has: 'icontains', hasnt: 'not_icontains', in: 'exact', notin: 'is_not', is: 'exact', isnt: 'is_not', empty: 'is_not_set', full: 'is_set' } as const;
+const dayAfter = (day: string): string => new Date(Date.parse(`${day}T00:00:00Z`) + DAY).toISOString().slice(0, 10);
+
+function conditionsOf(r: Rule, kind: Kind): Condition | Group {
+  const isPerson = r.column.startsWith('person.');
+  const of = (operator: string, value?: unknown): Condition => ({ key: isPerson ? r.column.slice(7) : r.column, type: isPerson ? 'person' : 'event', operator, ...(value === undefined ? {} : { value }) });
+  const [a = '', b = ''] = r.values;
+  if (kind === 'date' && isDate(a) && r.op === 'is') return { type: 'AND', values: [of('is_date_after', a), of('is_date_before', dayAfter(a))] };
+  if (kind === 'date' && isDate(a) && r.op === 'isnt') return { type: 'OR', values: [of('is_not_set'), of('is_date_before', a), of('is_date_after', dayAfter(a))] };
+  if (r.op in SIGNS) {
+    const sign = SIGNS[r.op as keyof typeof SIGNS];
+    return of(sign, r.op === 'empty' || r.op === 'full' ? undefined : r.op === 'has' || r.op === 'hasnt' ? a : r.values.filter((v) => v !== ''));
+  }
+  if (r.op === 'last') return of('is_date_after', `-${a}d`);
+  if (r.op === 'between') {
+    if (!isDate(a)) return of('between', [Math.min(Number(a), Number(b)), Math.max(Number(a), Number(b))]);
+    const [x, y] = a < b ? [a, b] : [b, a];
+    return { type: 'AND', values: [of('is_date_after', x), of('is_date_before', dayAfter(y))] };
+  }
+  if (!isDate(a)) return of(r.op, Number(a));
+  return r.op === 'lt' || r.op === 'lte' ? of('is_date_before', r.op === 'lt' ? a : dayAfter(a)) : of('is_date_after', r.op === 'gte' ? a : dayAfter(a));
+}
+
+/** Filters in the form of PostHog's questions. */
+export function askWith(rules: Rule[], any: boolean, kindOf: (id: string) => Kind = () => 'text'): { properties?: Group } {
+  const values = rules.filter((r) => isAskable(r) && isWhole(r)).map((r) => conditionsOf(r, kindOf(r.column)));
+  return values.length ? { properties: { type: any ? 'OR' : 'AND', values } } : {};
+}
+
+/** The filters of a saved chart. Null if it has some that this panel can't show. */
+export function filtersIn(properties: unknown): { rules: Rule[]; any: boolean } | null {
+  if (properties === undefined || properties === null) return { rules: [], any: false };
+  const group = (Array.isArray(properties) ? { type: 'AND', values: properties } : properties) as Partial<Group>;
+  if (!Array.isArray(group.values)) return null;
+  const rules = group.values.map((c): Rule | null => {
+    if (!('key' in c)) return null;
+    const column = c.type === 'person' ? `person.${c.key}` : c.key;
+    const values = (Array.isArray(c.value) ? c.value : c.value === undefined || c.value === null ? [] : [c.value]).map(String);
+    const several = values.length > 1;
+    switch (c.operator ?? 'exact') {
+      case 'exact': return { column, op: several ? 'in' : 'is', values };
+      case 'is_not': return { column, op: several ? 'notin' : 'isnt', values };
+      case 'icontains': return { column, op: 'has', values };
+      case 'not_icontains': return { column, op: 'hasnt', values };
+      case 'is_set': return { column, op: 'full', values: [] };
+      case 'is_not_set': return { column, op: 'empty', values: [] };
+      case 'gt': case 'gte': case 'lt': case 'lte': case 'between': return { column, op: c.operator as Rule['op'], values };
+      case 'is_date_after': { const days = /^-(\d+)d$/.exec(values[0] ?? ''); return days ? { column, op: 'last', values: [days[1]!] } : isDate(values[0] ?? '') ? { column, op: 'gte', values } : null; }
+      case 'is_date_before': return isDate(values[0] ?? '') ? { column, op: 'lt', values } : null;
+      default: return null;
+    }
+  });
+  return rules.every((r) => r !== null) ? { rules, any: group.type === 'OR' } : null;
+}
+
 const split = (by: string) => (by ? { breakdownFilter: { breakdown: by, breakdown_type: 'event' } } : {});
 
 /** How long people may take for all steps, with the same names as on Bloodstat's own page. */
 export const WINDOWS: { id: string; label: string; count: number; unit: string }[] = [
-  { id: '30m', label: '30 minutes', count: 30, unit: 'minute' },
-  { id: '1h', label: '1 hour', count: 1, unit: 'hour' },
-  { id: '1d', label: '1 day', count: 1, unit: 'day' },
-  { id: '7d', label: '7 days', count: 7, unit: 'day' },
-  { id: '14d', label: '14 days', count: 14, unit: 'day' },
-  { id: '30d', label: '30 days', count: 30, unit: 'day' },
+  { id: '30m', label: m('30 minutes'), count: 30, unit: 'minute' },
+  { id: '1h', label: m('1 hour'), count: 1, unit: 'hour' },
+  { id: '1d', label: m('1 day'), count: 1, unit: 'day' },
+  { id: '7d', label: m('7 days'), count: 7, unit: 'day' },
+  { id: '14d', label: m('14 days'), count: 14, unit: 'day' },
+  { id: '30d', label: m('30 days'), count: 30, unit: 'day' },
 ];
 export const windowOf = (id: string | undefined) => WINDOWS.find((w) => w.id === id) ?? WINDOWS[4]!;
 
 export const SPLITS: { id: string; label: string }[] = [
-  { id: '', label: 'Everybody' }, { id: '$browser', label: 'Browser' }, { id: '$device_type', label: 'Device' },
-  { id: '$os', label: 'System' }, { id: '$referring_domain', label: 'Source' }, { id: 'utm_source', label: 'Campaign' },
+  { id: '', label: m('Everybody') }, { id: '$browser', label: m('Browser') }, { id: '$device_type', label: m('Device') },
+  { id: '$os', label: m('System') }, { id: '$referring_domain', label: m('Source') }, { id: 'utm_source', label: m('Campaign') },
 ];
 
 export const funnelQuery = (steps: Step[], range: string, within: string, by: string) => ({
@@ -133,7 +198,7 @@ export function readTrends(results: RawTrend[], nameOf: (s: string) => string): 
     days: results[0]?.days ?? [],
     lines: results.slice(0, 5).map((r, i) => {
       const part = Array.isArray(r.breakdown_value) ? r.breakdown_value.join(', ') : r.breakdown_value;
-      const name = part === undefined ? nameOf(r.label) : part === OTHERS ? 'Others' : part === NOTHING || part === '' ? '(none)' : part;
+      const name = part === undefined ? nameOf(r.label) : part === OTHERS ? t('Others') : part === NOTHING || part === '' ? t('(none)') : part;
       return { key: `s${i}`, name, total: r.count, data: r.data };
     }),
   };
@@ -141,8 +206,6 @@ export function readTrends(results: RawTrend[], nameOf: (s: string) => string): 
 
 // Charts that somebody saved. The links have the same form as those of Bloodstat's own pages, so that a chart opens in
 // both, whichever of them made it.
-
-type Params = Record<string, string | string[] | undefined>;
 
 export function linkOf(page: string, params: Params): string {
   const parts = Object.entries(params).flatMap(([k, v]) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => `${k}=${encodeURIComponent(x)}`));
@@ -162,15 +225,18 @@ function windowIn(q: SavedQuery): string | undefined {
   return WINDOWS.find((w) => w.count === count && w.unit === unit)?.id;
 }
 
-/** The page where somebody can change a saved chart. */
+/** The page where somebody can change a saved chart. Null if that page would show something else. */
 export function linkTo(q: SavedQuery): string | null {
   if (q.source) return linkOf('/sql', { q: q.source.query });
+  const filters = filtersIn(q.properties);
+  if (!filters) return null;
+  const more = filterParams(filters.rules, filters.any);
   const by = typeof q.breakdownFilter?.breakdown === 'string' ? q.breakdownFilter.breakdown : '';
-  if (q.kind === 'FunnelsQuery') return linkOf('/funnels', { range: rangeOf(q), s: stepsOf(q), within: windowIn(q), by });
+  if (q.kind === 'FunnelsQuery') return linkOf('/funnels', { range: rangeOf(q), s: stepsOf(q), within: windowIn(q), by, ...more });
   if (q.kind === 'RetentionQuery') {
-    return linkOf('/retention', { every: q.retentionFilter?.period, first: q.retentionFilter?.targetEntity?.id, again: q.retentionFilter?.returningEntity?.id });
+    return linkOf('/retention', { every: q.retentionFilter?.period, first: q.retentionFilter?.targetEntity?.id, again: q.retentionFilter?.returningEntity?.id, ...more });
   }
-  return q.kind === 'TrendsQuery' ? linkOf('/trends', { range: rangeOf(q), e: stepsOf(q), by, count: q.series?.[0]?.math, each: q.interval }) : null;
+  return q.kind === 'TrendsQuery' ? linkOf('/trends', { range: rangeOf(q), e: stepsOf(q), by, count: q.series?.[0]?.math, each: q.interval, ...more }) : null;
 }
 
 /** What PostHog calls the forms of a chart in SQL. */

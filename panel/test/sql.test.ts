@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { eventsSql, fillPoints, filterSql, periods, quote, visitsSql } from '../lib/sql.ts';
+import { eventPageSql, eventsSql, fillPoints, periods, quote, visitsSql } from '../lib/sql.ts';
 import { DAY, spanOf } from '../lib/time.ts';
 
 const now = Date.parse('2027-01-01T06:40:00Z');
@@ -8,16 +8,19 @@ const now = Date.parse('2027-01-01T06:40:00Z');
 test('a value never ends its text', () => {
   assert.equal(quote("it's"), "'it''s'");
   assert.equal(quote("\\' OR 1=1 --"), "'\\\\'' OR 1=1 --'");
-  assert.equal(filterSql([{ key: '$browser', value: null }, { key: 'event', value: "a'b" }]), " AND properties['$browser'] IS NULL AND event = 'a''b'");
 });
 
 test('the time before is as long and ends where this one starts', () => {
   const s = spanOf('7d', now, 'UTC');
-  const p = periods(s, []);
+  const p = periods(s);
   const from = Math.floor(s.from / 1000);
   assert.equal(p.now, `timestamp >= toDateTime(${from})`);
   assert.equal(p.before, `timestamp >= toDateTime(${Math.floor((s.from - (now - s.from)) / 1000)}) AND timestamp < toDateTime(${from})`);
-  assert.equal(periods(spanOf('all', now, 'UTC', now - DAY), []).before, null);
+  assert.equal(periods(spanOf('all', now, 'UTC', now - DAY)).before, null);
+  const q = periods(s, "event = 'a'");
+  assert.equal(q.now, `${p.now} AND event = 'a'`);
+  assert.equal(q.before, `${p.before} AND event = 'a'`);
+  assert.equal(q.time, p.now);
 });
 
 test('points without events are zero, and others stay out', () => {
@@ -31,8 +34,7 @@ test('points without events are zero, and others stay out', () => {
 });
 
 test('whole visits count, also when somebody looks at one page', () => {
-  const filters = [{ key: '$pathname', value: '/a' }];
-  const sql = visitsSql(`timestamp >= toDateTime(1)${filterSql(filters)}`, filters);
+  const sql = visitsSql('timestamp >= toDateTime(1)', "properties['$pathname'] = '/a'");
   assert.match(sql, /WHERE timestamp >= toDateTime\(1\) AND \$session_id IS NOT NULL AND \$session_id IN \(SELECT/);
 });
 
@@ -41,4 +43,9 @@ test('newest events', () => {
   assert.match(eventsSql({ person: 7.9 }), /WHERE person_id = 7 ORDER/);
   assert.match(eventsSql({ person: Number.NaN }), /WHERE person_id = 0 ORDER/);
   assert.match(eventsSql({ event: "x'y", limit: 5 }), /WHERE event = 'x''y' AND timestamp > .* LIMIT 5$/);
+});
+
+test('a page of events has the chosen order, the chosen properties and always the same last word', () => {
+  const sql = eventPageSql({ where: 'timestamp > now()', sort: [{ column: '$screen_width', down: true }], more: ['$os', 'person.email'], size: 25, page: 3 });
+  assert.match(sql, /properties\['\$os'\], person\.properties\['email'\] FROM events WHERE timestamp > now\(\) ORDER BY properties\['\$screen_width'\] DESC, .* LIMIT 25 OFFSET 50$/);
 });

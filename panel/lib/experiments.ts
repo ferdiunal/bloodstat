@@ -1,15 +1,16 @@
+import { m } from './i18n.ts';
 import type { Arm, Experiment, Metric, Outcome } from './api.ts';
 
 export const STAGES: Record<string, { name: string; tone: 'good' | 'plain' | 'warn' }> = {
-  draft: { name: 'Not started', tone: 'plain' }, running: { name: 'Running', tone: 'good' }, paused: { name: 'Paused', tone: 'warn' },
-  stopped: { name: 'Stopped', tone: 'plain' }, complete: { name: 'Stopped', tone: 'plain' }, exposure_frozen: { name: 'No new people', tone: 'warn' },
+  draft: { name: m('Not started'), tone: 'plain' }, running: { name: m('Running'), tone: 'good' }, paused: { name: m('Paused'), tone: 'warn' },
+  stopped: { name: m('Stopped'), tone: 'plain' }, complete: { name: m('Stopped'), tone: 'plain' }, exposure_frozen: { name: m('No new people'), tone: 'warn' },
 };
 
 /** What can happen next. */
 export const MOVES: Record<string, { move: string; title: string }[]> = {
-  draft: [{ move: 'launch', title: 'Start' }],
-  running: [{ move: 'pause', title: 'Pause' }, { move: 'end', title: 'Stop' }],
-  paused: [{ move: 'resume', title: 'Go on' }, { move: 'end', title: 'Stop' }],
+  draft: [{ move: 'launch', title: m('Start') }],
+  running: [{ move: 'pause', title: m('Pause') }, { move: 'end', title: m('Stop') }],
+  paused: [{ move: 'resume', title: m('Go on') }, { move: 'end', title: m('Stop') }],
 };
 
 /** What a metric says about one variant: the part of the people who did it, or how much there was for each of them. */

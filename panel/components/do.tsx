@@ -6,7 +6,9 @@ import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import type { Api } from '@/lib/api.ts';
+import { t } from '@/lib/i18n.ts';
 import { useBloodstat } from '@/lib/session.tsx';
+import { useEscape } from './escape.ts';
 
 /** Changes something in Bloodstat, and asks again for everything that it may have changed. Says so if it didn't work. */
 export function useDo(): { busy: boolean; act: (what: (api: Api) => Promise<unknown>, done?: string) => Promise<boolean> } {
@@ -22,7 +24,7 @@ export function useDo(): { busy: boolean; act: (what: (api: Api) => Promise<unkn
       if (done) toast.show({ variant: 'success', label: done });
       return true;
     } catch (e) {
-      toast.show({ variant: 'destructive', label: "That didn't work", description: e instanceof Error ? e.message : String(e) });
+      toast.show({ variant: 'destructive', label: t("That didn't work"), description: e instanceof Error ? e.message : String(e) });
       return false;
     } finally {
       setBusy(false);
@@ -37,6 +39,7 @@ interface SureProps { title: string; children: ReactNode; yes: string; onYes: ()
 export function Sure({ title, children, yes, onYes, button, variant = 'outline', harmless }: SureProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  useEscape(open, () => setOpen(false));
   const go = async () => {
     setBusy(true);
     if (await onYes()) setOpen(false);
@@ -46,11 +49,11 @@ export function Sure({ title, children, yes, onYes, button, variant = 'outline',
     <>
       <Button size="sm" variant={variant} onPress={() => setOpen(true)}>{button}</Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <Dialog.Content>
+        <Dialog.Content closeLabel={t('Close')}>
           <Dialog.Title>{title}</Dialog.Title>
           <Dialog.Description>{children}</Dialog.Description>
           <Dialog.Footer>
-            <Button variant="outline" onPress={() => setOpen(false)}>Cancel</Button>
+            <Button variant="outline" onPress={() => setOpen(false)}>{t('Cancel')}</Button>
             <Button variant={harmless ? 'primary' : 'destructive'} loading={busy} onPress={() => void go()}>{yes}</Button>
           </Dialog.Footer>
         </Dialog.Content>

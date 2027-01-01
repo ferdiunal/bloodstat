@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { Api, ApiError, readAddress, type Project } from './api.ts';
+import { t } from './i18n.ts';
 import { load, save } from './storage.ts';
 
 const WEB = Platform.OS === 'web';
@@ -26,13 +27,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   // The key was changed on the server, or the cookie is too old.
   const refused = useCallback(() => {
-    setNow((s) => (s.state === 'in' ? { state: 'out', why: 'Your key has changed. Sign in again.', address: s.api.base } : s));
+    setNow((s) => (s.state === 'in' ? { state: 'out', why: t('Your key has changed. Sign in again.'), address: s.api.base } : s));
   }, []);
 
   const enter = useCallback(async (base: string, key: string | null) => {
     const api = new Api(base, key, refused);
     const project = await api.get<Project>('');
-    if (typeof project?.api_token !== 'string') throw new ApiError("This isn't Bloodstat.", 404);
+    if (typeof project?.api_token !== 'string') throw new ApiError(t("This isn't Bloodstat."), 404);
     queries.clear();
     setNow({ state: 'in', api, project });
   }, [queries, refused]);
@@ -61,20 +62,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         });
         if (r.ok && !(r.headers.get('content-type') ?? '').includes('json')) {
-          return new URL(r.url).pathname === '/login' ? "That isn't the key." : 'Bloodstat is not at this address.';
+          return new URL(r.url).pathname === '/login' ? t("That isn't the key.") : t('Bloodstat is not at this address.');
         }
         await enter('', null);
         return null;
       }
       const at = readAddress(address);
-      if (!at) return "I can't read that address. Write it as https://stats.yourcompany.com.";
+      if (!at) return t("I can't read that address. Write it as https://stats.yourcompany.com.");
       const real = key || at.key;
-      if (!real) return 'The key is missing. It starts with key_.';
+      if (!real) return t('The key is missing. It starts with key_.');
       await enter(at.base, real);
       await Promise.all([save('address', at.base), save('key', real)]);
       return null;
     } catch (e) {
-      return e instanceof ApiError && e.status === 401 ? "That isn't the key." : why(e);
+      return e instanceof ApiError && e.status === 401 ? t("That isn't the key.") : why(e);
     }
   }, [enter]);
 

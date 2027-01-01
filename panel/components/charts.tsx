@@ -5,6 +5,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Platform, View, type PointerEvent, type ViewProps } from 'react-native';
 import { useCSSVariable } from 'uniwind';
 import { dayName, hourName, pretty, short } from '@/lib/format.ts';
+import { m, t } from '@/lib/i18n.ts';
 import { DAY, marksOf } from '@/lib/time.ts';
 import { useInk } from './theme.ts';
 
@@ -129,7 +130,7 @@ export function TimeChart({ curves, times, nameOf, format = pretty, whole = true
               const y = PLOT.top + plot.height * (1 - (c.data[point] ?? 0) / top);
               return <View key={c.key} style={{ position: 'absolute', left: x - 5, top: y - 5, width: 10, height: 10, borderRadius: 5, borderWidth: 2, borderColor: ink.card, backgroundColor: colourOf(c, i), pointerEvents: 'none' }} />;
             })}
-            <Tip x={x} width={width} title={nameOf(times[point]!) + (open && point === n - 1 ? ', so far' : '')}>
+            <Tip x={x} width={width} title={nameOf(times[point]!) + (open && point === n - 1 ? `, ${t('so far')}` : '')}>
               {curves.map((c, i) => (
                 <View key={c.key} className="flex-row items-center gap-2">
                   {curves.length > 1 ? <Swatch colour={colourOf(c, i)} quiet={c.quiet} /> : null}
@@ -145,8 +146,8 @@ export function TimeChart({ curves, times, nameOf, format = pretty, whole = true
   );
 }
 
-const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const WEEK = [m('Mon'), m('Tue'), m('Wed'), m('Thu'), m('Fri'), m('Sat'), m('Sun')];
+const DAYS = [m('Monday'), m('Tuesday'), m('Wednesday'), m('Thursday'), m('Friday'), m('Saturday'), m('Sunday')];
 const SIDE = 34;
 const GAP = 2;
 
@@ -162,15 +163,15 @@ export function WeekChart({ rows, unit }: { rows: unknown[][]; unit: string }) {
   const hour = at ? Math.floor((at.x - SIDE) / (size + GAP)) : -1;
   const day = at ? Math.floor(at.y / (size + GAP)) : -1;
   const cell = hour >= 0 && hour < 24 && day >= 0 && day < 7 ? data[hour]!.bins[day]! : null;
-  const nameOf = (d: number, h: number) => `${DAYS[d]}, ${String(h).padStart(2, '0')}:00`;
+  const nameOf = (d: number, h: number) => `${t(DAYS[d]!)}, ${String(h).padStart(2, '0')}:00`;
   return (
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      <HeatmapChart data={data} rows={7} layout="fill" gap={GAP} cornerRadius={3} color="--color-chart-1" animationDuration={400} accessibilityLabel={`${unit} by hour and day of the week`}>
-        <HeatmapChart.YAxis width={SIDE} labels={WEEK} />
+      <HeatmapChart data={data} rows={7} layout="fill" gap={GAP} cornerRadius={3} color="--color-chart-1" animationDuration={400} accessibilityLabel={t('{unit} by hour and day of the week', { unit })}>
+        <HeatmapChart.YAxis width={SIDE} labels={WEEK.map((d) => t(d))} />
         <HeatmapChart.Cells />
         <HeatmapChart.XAxis labels={Array.from({ length: 24 }, (_, h) => (h % 6 === 0 ? String(h).padStart(2, '0') : ''))} />
         {WEB ? null : <HeatmapChart.Tooltip formatLabel={(c) => `${nameOf(c.row, c.column)}  ${pretty(c.count)} ${unit}`} />}
-        <HeatmapChart.Legend />
+        <HeatmapChart.Legend lessLabel={t('Less')} moreLabel={t('More')} />
       </HeatmapChart>
       {WEB ? <View className="absolute inset-x-0 top-0" style={{ height: 7 * (size + GAP) }} {...pointer} /> : null}
       {cell ? (

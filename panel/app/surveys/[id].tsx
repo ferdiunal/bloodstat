@@ -9,6 +9,7 @@ import { Answer, Columns, Nothing, Page, Section } from '@/components/page.tsx';
 import type { Page as Answers, Survey, SurveyAnswer, SurveyStats } from '@/lib/api.ts';
 import { useAsk } from '@/lib/data.tsx';
 import { percent, pretty } from '@/lib/format.ts';
+import { t } from '@/lib/i18n.ts';
 import { surveyStage } from '@/lib/surveys.ts';
 
 type Question = NonNullable<SurveyStats['per_question_stats']>[number];
@@ -18,8 +19,8 @@ function Result({ q }: { q: Question }) {
   // A scale keeps its order, and choices begin with the one that most people took.
   const sorted = q.question_type === 'rating' ? all.sort(([a], [b]) => Number(a) - Number(b)) : all.sort(([, a], [, b]) => b - a).slice(0, 12);
   return (
-    <Section title={q.question_text} about={`${pretty(q.response_count)} answers${q.average === null ? '' : `, ${pretty(q.average, 1)} on average`}`}>
-      {sorted.length ? <Bars bars={sorted.map(([name, n]) => ({ id: name, name, value: n, shown: `${pretty(n)}  ${percent(q.response_count > 0 ? n / q.response_count : 0)}` }))} /> : <Nothing title="No answers yet" />}
+    <Section title={q.question_text} about={q.average === null ? t('{n} answers', { n: pretty(q.response_count) }) : t('{n} answers, {average} on average', { n: pretty(q.response_count), average: pretty(q.average, 1) })}>
+      {sorted.length ? <Bars bars={sorted.map(([name, n]) => ({ id: name, name, value: n, shown: `${pretty(n)}  ${percent(q.response_count > 0 ? n / q.response_count : 0)}` }))} /> : <Nothing title={t('No answers yet')} />}
     </Section>
   );
 }
@@ -36,11 +37,11 @@ export default function SurveyPage() {
   const n = (d: SurveyStats, event: string) => pretty(d.stats[event]?.unique_persons ?? 0);
   return (
     <Page
-      title={s?.name ?? 'Survey'} about={stage?.name ?? ' '} back={{ title: 'Surveys', href: '/surveys' }}
+      title={s?.name ?? t('Survey')} about={stage ? t(stage.name) : ' '} back={{ title: t('Surveys'), href: '/surveys' }}
       actions={s ? (
         <View>
-          {!s.start_date ? <Button size="sm" onPress={() => void act((api) => api.post(`surveys/${id}/launch/`), 'People see it now')}>Start</Button>
-            : !s.end_date ? <Sure button="Stop" title="Stop this survey?" yes="Stop" onYes={() => act((api) => api.post(`surveys/${id}/stop/`), 'It has stopped')}>Nobody sees it from then on. The answers stay.</Sure> : null}
+          {!s.start_date ? <Button size="sm" onPress={() => void act((api) => api.post(`surveys/${id}/launch/`), t('People see it now'))}>{t('Start')}</Button>
+            : !s.end_date ? <Sure button={t('Stop')} title={t('Stop this survey?')} yes={t('Stop')} onYes={() => act((api) => api.post(`surveys/${id}/stop/`), t('It has stopped'))}>{t('Nobody sees it from then on. The answers stay.')}</Sure> : null}
         </View>
       ) : null}
     >
@@ -49,10 +50,10 @@ export default function SurveyPage() {
           <View className="gap-4">
             <Section>
               <View className="flex-row flex-wrap gap-x-10 gap-y-4">
-                <Figure value={n(d, 'survey shown')} name="people saw it" />
-                <Figure value={n(d, 'survey sent')} name="answered" />
-                <Figure value={n(d, 'survey dismissed')} name="closed it" />
-                <Figure value={percent(d.rates.response_rate / 100)} name="of the times it was shown" />
+                <Figure value={n(d, 'survey shown')} name={t('people saw it')} />
+                <Figure value={n(d, 'survey sent')} name={t('answered')} />
+                <Figure value={n(d, 'survey dismissed')} name={t('closed it')} />
+                <Figure value={percent(d.rates.response_rate / 100)} name={t('of the times it was shown')} />
               </View>
             </Section>
             <Columns min={360}>
@@ -61,8 +62,8 @@ export default function SurveyPage() {
           </View>
         )}
       </Answer>
-      <Section title="Newest answers">
-        <Answer of={answers} height={400} isEmpty={(a) => a.results.length === 0} empty={<Nothing title="No answers yet" />}>
+      <Section title={t('Newest answers')}>
+        <Answer of={answers} height={400} isEmpty={(a) => a.results.length === 0} empty={<Nothing title={t('No answers yet')} />}>
           {(a) => a.results.map((r, i) => (
             <View key={r.uuid} className={`gap-1.5 py-3 ${i > 0 ? 'border-t border-border' : ''}`}>
               <Text size="sm" muted>{`${clock(Date.parse(r.submitted_at))}, ${shortId(r.distinct_id)}`}</Text>

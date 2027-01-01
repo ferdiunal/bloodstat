@@ -1,11 +1,12 @@
 import type { Issue, IssueStatus } from './api.ts';
+import { m, t } from './i18n.ts';
 
 export const ISSUE_STATES: { id: IssueStatus; label: string }[] = [
-  { id: 'active', label: 'Open' }, { id: 'resolved', label: 'Solved' }, { id: 'suppressed', label: 'Ignored' },
+  { id: 'active', label: m('Open') }, { id: 'resolved', label: m('Solved') }, { id: 'suppressed', label: m('Ignored') },
 ];
 
 /** The message is what people recognise, and some errors have none. */
-export const titleOf = (i: Issue): string => i.description || i.name || 'Error';
+export const titleOf = (i: Issue): string => i.description || i.name || t('Error');
 
 export interface Frame { what: string; where: string; own: boolean }
 
@@ -20,13 +21,13 @@ export function framesOf(list: unknown): { type: string; message: string; frames
   }
   if (!Array.isArray(errors)) return [];
   return (errors as (RawError | null)[]).filter((e): e is RawError => !!e && typeof e === 'object').map((e) => ({
-    type: e.type ?? 'Error',
+    type: e.type ?? t('Error'),
     message: e.value ?? '',
     frames: (Array.isArray(e.stacktrace?.frames) ? e.stacktrace.frames : []).map((f) => {
       const file = (f.source ?? f.filename ?? '').replace(/^https?:\/\/[^/]+/, '');
       const line = f.line ?? f.lineno;
       const column = f.column ?? f.colno;
-      return { what: f.resolved_name ?? f.function ?? '(no name)', where: [file, line, column].filter((x) => x !== undefined && x !== '').join(':'), own: f.in_app !== false };
+      return { what: f.resolved_name ?? f.function ?? t('(no name)'), where: [file, line, column].filter((x) => x !== undefined && x !== '').join(':'), own: f.in_app !== false };
     }).reverse(),
   }));
 }

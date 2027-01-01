@@ -1,6 +1,8 @@
 // Bloodstat's days begin at midnight where its server is. So everything here counts in the time zone of the server, and
 // a "wall" time is the time on a clock there, written as if it were UTC.
 
+import { m } from './i18n.ts';
+
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
 
@@ -47,11 +49,11 @@ export function readWall(text: string): number {
 export type RangeName = '24h' | '7d' | '30d' | '90d' | 'all';
 
 export const RANGES: { id: RangeName; label: string; short: string }[] = [
-  { id: '24h', label: 'Last 24 hours', short: '24h' },
-  { id: '7d', label: 'Last 7 days', short: '7d' },
-  { id: '30d', label: 'Last 30 days', short: '30d' },
-  { id: '90d', label: 'Last 90 days', short: '90d' },
-  { id: 'all', label: 'All time', short: 'All' },
+  { id: '24h', label: m('Last 24 hours'), short: m('24h') },
+  { id: '7d', label: m('Last 7 days'), short: m('7d') },
+  { id: '30d', label: m('Last 30 days'), short: m('30d') },
+  { id: '90d', label: m('Last 90 days'), short: m('90d') },
+  { id: 'all', label: m('All time'), short: m('All') },
 ];
 
 /** The stretch of time that a page is about, cut in the same pieces as on Bloodstat's own overview. */
