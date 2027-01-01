@@ -77,7 +77,7 @@ export default function QueryPage() {
               </View>
               {n(10) >= 5 ? <Text size="sm" muted>{t('One request or job asks it {n} times on average. It may stand inside a loop, and could ask for everything at once.', { n: show(Math.round(n(10) * 10) / 10) })}</Text> : null}
             </Section>
-            <Section title={t('How long it takes')}>
+            <Section title={t('How long it takes')} about={fillPoints(span, points.data?.rows ?? [], 4).includes(0) ? t('Where the line is at zero, nothing was asked.') : undefined}>
               <Answer of={points} height={220}>{() => <TimeChart height={220} curves={curves} times={times} nameOf={(at) => pointName(at, span.step)} whole={false} format={millis} open label={t('Time of the query over time')} />}</Answer>
             </Section>
           </View>
@@ -89,12 +89,12 @@ export default function QueryPage() {
       <Columns min={340}>
         <Section title={t('Where it comes from')}>
           <Answer of={from} height={160} isEmpty={(x) => x.rows.length === 0}>
-            {(x) => <Bars bars={x.rows.map((r, i) => ({ id: String(i), name: placeOf(r, 0), about: `${t('95% within')} ${millis(Number(r[4]))}`, value: Number(r[3]), shown: pretty(Number(r[3])) }))} />}
+            {(x) => <Bars bars={x.rows.map((r, i) => ({ id: String(i), name: placeOf(r, 0), about: t('95% within {ms}', { ms: millis(Number(r[4])) }), value: Number(r[3]), shown: pretty(Number(r[3])) }))} />}
           </Answer>
         </Section>
         <Section title={t('Stores')}>
           <Answer of={stores} height={160} isEmpty={(x) => x.rows.length === 0}>
-            {(x) => <Bars bars={x.rows.map((r, i) => ({ id: String(i), name: text(r[0]) ?? t('(none)'), about: `${t('95% within')} ${millis(Number(r[2]))}`, value: Number(r[1]), shown: pretty(Number(r[1])) }))} />}
+            {(x) => <Bars bars={x.rows.map((r, i) => ({ id: String(i), name: text(r[0]) ?? t('(none)'), about: t('95% within {ms}', { ms: millis(Number(r[2])) }), value: Number(r[1]), shown: pretty(Number(r[1])) }))} />}
           </Answer>
         </Section>
       </Columns>

@@ -72,6 +72,9 @@ export function QueriesTab(props: TabProps) {
     return look === 'calls' ? [{ key: 'n', name: t('calls'), data: line(4), colour: 1 as const }]
       : [{ key: 'p50', name: t('half of them'), data: line(1), colour: 1 as const }, { key: 'p95', name: t('95% of them'), data: line(2), colour: 2 as const }, { key: 'p99', name: t('99% of them'), data: line(3), colour: 3 as const }];
   }, [span, points.data, look]);
+  // Without a query there is no time that it took.
+  const took = (n: number | undefined) => (all?.calls ? millis(n ?? 0) : '–');
+  const quiet = look === 'time' && !!all?.calls && fillPoints(span, points.data?.rows ?? [], 4).includes(0);
   const go = (q: QueryRow) => router.push(pageOf('/query', q.id, { since }) as never);
   const cols: Col<QueryRow>[] = [
     {
@@ -93,11 +96,11 @@ export function QueriesTab(props: TabProps) {
     <View className="gap-4">
       <Section>
         <View className="flex-row flex-wrap gap-x-10 gap-y-4">
-          <Figure value={short(all?.calls ?? 0)} name={t('calls')} /><Figure value={millis(all?.total ?? 0)} name={t('in all')} /><Figure value={millis(all?.p50 ?? 0)} name={t('half of them within')} />
-          <Figure value={millis(all?.p95 ?? 0)} name={t('95% within')} /><Figure value={millis(all?.p99 ?? 0)} name={t('99% within')} /><Figure value={all?.failed == null ? '–' : pretty(all.failed)} name={t('failed')} />
+          <Figure value={short(all?.calls ?? 0)} name={t('calls')} /><Figure value={millis(all?.total ?? 0)} name={t('in all')} /><Figure value={took(all?.p50)} name={t('half of them within')} />
+          <Figure value={took(all?.p95)} name={t('95% within')} /><Figure value={took(all?.p99)} name={t('99% within')} /><Figure value={all?.failed == null ? '–' : pretty(all.failed)} name={t('failed')} />
         </View>
       </Section>
-      <Section title={look === 'calls' ? t('Calls') : t('How long queries take')} action={<Segments of={LOOKS.map((l) => ({ id: l.id, label: t(l.label) }))} value={look} onPick={(id) => set({ chart: id === 'time' ? undefined : id })} label={t('What the chart shows')} width={200} />}>
+      <Section title={look === 'calls' ? t('Calls') : t('How long queries take')} about={quiet ? t('Where the line is at zero, nothing was asked.') : undefined} action={<Segments of={LOOKS.map((l) => ({ id: l.id, label: t(l.label) }))} value={look} onPick={(id) => set({ chart: id === 'time' ? undefined : id })} label={t('What the chart shows')} width={200} />}>
         <Answer of={points} height={220}>
           {() => <TimeChart height={220} curves={curves} times={times} nameOf={(at) => pointName(at, span.step)} whole={look === 'calls'} format={look === 'calls' ? pretty : millis} open label={look === 'calls' ? t('Calls over time') : t('Time of the queries over time')} />}
         </Answer>
@@ -133,14 +136,14 @@ function RunsTable({ name, event, title, list, count, rows, state, filtered, sin
   };
   const jobs = name === 'job-runs';
   const cols: Col<RunRow>[] = [
-    { id: 'at', title: t('When'), kind: 'date', width: 150, main: true, cell: (r) => <Text size="sm" muted className="tabular-nums" numberOfLines={1}>{clock(r.at, true)}</Text> },
+    { id: 'at', title: t('When'), kind: 'date', width: 130, main: true, cell: (r) => <Text size="sm" muted className="tabular-nums" numberOfLines={1}>{clock(r.at, true)}</Text> },
     { id: 'title', title, kind: 'text', plain: true, cell: (r) => <Text size="sm" weight="medium" numberOfLines={1}>{r.title}</Text> },
-    { id: 'store', title: t('Store'), kind: 'text', width: 150, plain: true, value: (r) => r.store },
-    { id: 'end', title: t('Outcome'), kind: 'text', width: 170, plain: true, cell: endOf },
-    ...(jobs ? [{ id: 'wait', title: t('Waited'), kind: 'number' as const, width: 110, right: true, plain: true, cell: (r: RunRow) => ms(r.wait) }] : []),
-    { id: 'ms', title: t('Took'), kind: 'number', width: 110, right: true, cell: (r) => ms(r.ms) },
-    { id: 'queries', title: t('Queries'), kind: 'number', width: 110, right: true, value: (r) => r.queries },
-    { id: 'db', title: t('In the database'), kind: 'number', width: 150, right: true, cell: (r) => ms(r.db) },
+    { id: 'store', title: t('Store'), kind: 'text', width: 120, plain: true, value: (r) => r.store },
+    { id: 'end', title: t('Outcome'), kind: 'text', width: 140, plain: true, cell: endOf },
+    ...(jobs ? [{ id: 'wait', title: t('Waited'), kind: 'number' as const, width: 90, right: true, plain: true, cell: (r: RunRow) => ms(r.wait) }] : []),
+    { id: 'ms', title: t('Took'), kind: 'number', width: 90, right: true, cell: (r) => ms(r.ms) },
+    { id: 'queries', title: t('Queries'), kind: 'number', width: 100, right: true, value: (r) => r.queries },
+    { id: 'db', title: t('In the database'), kind: 'number', width: 130, right: true, cell: (r) => ms(r.db) },
   ];
   return (
     <DataTable<RunRow>
@@ -178,7 +181,7 @@ export function RequestsTab(props: TabProps) {
     <View className="gap-4">
       <DataTable<RouteRow>
         name="routes" bare state={groups} cols={cols} of={routes} rows={routeRows} keyOf={(r) => r.id} onOpen={pick} search={t('Route')} empty={<Missing filtered={!!filter} event="backend request" />}
-        card={(r, last) => <Row title={r.id} last={last} onPress={() => pick(r)} about={`${counted(r.calls, m('{n} request'), m('{n} requests'))}, ${t('95% within')} ${millis(r.p95)}`} />}
+        card={(r, last) => <Row title={r.id} last={last} onPress={() => pick(r)} about={`${counted(r.calls, m('{n} request'), m('{n} requests'))}, ${t('95% within {ms}', { ms: millis(r.p95) })}`} />}
       />
       <Text weight="semibold" accessibilityRole="header">{t('One after another')}</Text>
       <RunsTable name="requests" event="backend request" title={t('Route')} list={list} count={count.data ? Number(count.data.rows[0]?.[0] ?? 0) : undefined} rows={rows} state={state} filtered={!!filter} since={since} />
@@ -215,7 +218,7 @@ export function JobsTab(props: TabProps) {
     <View className="gap-4">
       <DataTable<JobRow>
         name="jobs" bare state={groups} cols={cols} of={jobs} rows={jobList} keyOf={(j) => j.id} onOpen={pick} search={t('Background job')} empty={<Missing filtered={!!filter} event="background job" />}
-        card={(j, last) => <Row title={j.id} last={last} onPress={() => pick(j)} about={`${counted(j.runs, m('{n} turn'), m('{n} turns'))}${j.p95 === null ? '' : `, ${t('95% within')} ${millis(j.p95)}`}`} />}
+        card={(j, last) => <Row title={j.id} last={last} onPress={() => pick(j)} about={`${counted(j.runs, m('{n} turn'), m('{n} turns'))}${j.p95 === null ? '' : `, ${t('95% within {ms}', { ms: millis(j.p95) })}`}${j.idle ? `, ${t('{n} without work', { n: pretty(j.idle) })}` : ''}`} />}
       />
       {quiet === null ? <Text size="sm" muted>{t("Turns without work are left out here. They don't say what this filter asks for.")}</Text> : null}
       <Text weight="semibold" accessibilityRole="header">{t('One after another')}</Text>
