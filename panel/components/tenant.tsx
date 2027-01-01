@@ -23,11 +23,14 @@ export function useOpen(): { busy: string | null | undefined; open: (id: string 
 
 /** Goes to the page that somebody should see first. The admin gets the list of tenants, unless a link led somewhere else. */
 export function First() {
-  const { admin, start } = useBloodstat();
+  const { admin, start, next } = useBloodstat();
   const router = useRouter();
   const path = usePathname();
   useEffect(() => {
-    const to = start === 'overview' ? '/' : admin && (start === 'list' || (start === 'login' && path === '/')) ? '/tenants' : path;
+    const home = admin && start === 'login' ? '/tenants' : '/';
+    const to = start === 'overview' ? '/' : start === 'list' ? '/tenants' : path === '/login' ? (next && next !== '/' ? next : home) : path === '/' ? home : path;
+    // What was open belongs to another tenant.
+    if ((start === 'overview' || start === 'list') && router.canDismiss()) router.dismissAll();
     if (to !== path) router.replace(to as never);
     // Only once. Afterwards people go where they like.
   }, []);

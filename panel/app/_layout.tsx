@@ -20,6 +20,7 @@ import { First, Moved } from '@/components/tenant.tsx';
 import { ApiError } from '@/lib/api.ts';
 import { ViewProvider } from '@/lib/data.tsx';
 import { LanguageProvider, useLanguage } from '@/lib/language.tsx';
+import { LISTS } from '@/lib/pages.ts';
 import { SessionProvider, useSession } from '@/lib/session.tsx';
 import { load, save } from '@/lib/storage.ts';
 
@@ -71,7 +72,7 @@ function Gate() {
     <ViewProvider key={now.round}>
       <Shell>
         {/* Only what is opened from a list slides in. */}
-        <Stack screenOptions={({ route }) => ({ headerShown: false, animation: route.name.includes('[') ? 'default' : 'none' })} />
+        <Stack screenOptions={({ route }) => ({ headerShown: false, animation: Object.hasOwn(LISTS, `/${route.name}`) ? 'default' : 'none' })} />
         <First />
         <Moved />
       </Shell>

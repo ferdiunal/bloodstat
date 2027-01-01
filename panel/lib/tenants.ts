@@ -13,4 +13,4 @@ export function wrongId(id: string, known: readonly string[]): string | null {
 export const isName = (name: string): boolean => name.trim().length > 0 && name.trim().length <= 200 && !/[\u0000-\u001f\u007f]/.test(name.trim());
 
 /** Opens the panel of a tenant without asking for the key, because that is in it. */
-export const loginLink = (base: string, key: string): string => `${base}/login?key=${encodeURIComponent(key)}&next=/panel`;
+export const loginLink = (base: string, key: string): string => `${base}/login?key=${encodeURIComponent(key)}&next=/`;

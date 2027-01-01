@@ -14,7 +14,7 @@ echo "TENANTS_KEY=$(openssl rand -hex 32)" > .env
 docker compose up -d
 ```
 
-The panel is at http://localhost:8080/panel, and the API for tenants at http://localhost:8080/v1/tenants. Only the computer itself can open them. Let Caddy or nginx pass `https://stats.yourcompany.com` on to `localhost:8080`.
+The panel is at http://localhost:8080, and the API for tenants at http://localhost:8080/v1/tenants. Only the computer itself can open them. Let Caddy or nginx pass `https://stats.yourcompany.com` on to `localhost:8080`.
 
 **If you have a Bloodstat already** from `panel/compose.yaml` or the [server guide](../docs/server.md), this goes on with its volume. Its data, key and tokens stay as they are, and it becomes the main Bloodstat next to the tenants. You can also go back, and the tenants then wait in their folders.
 
@@ -97,10 +97,10 @@ The answer says what, in the same form as PostHog's: `{"type": "…", "code": "�
 posthog.init('phc_…', { api_host: 'https://stats.yourcompany.com', defaults: '2025-11-30' });
 ```
 
-**The panel** opens with the key of the tenant, at `https://stats.yourcompany.com/panel`. Your app can also send somebody there signed in:
+**The panel** opens with the key of the tenant, at `https://stats.yourcompany.com`. Your app can also send somebody there signed in:
 
 ```
-https://stats.yourcompany.com/login?key=key_…&next=/panel
+https://stats.yourcompany.com/login?key=key_…&next=/
 ```
 
 The key is in that address, so only make it at the moment somebody asks for it, and don't put it in an email. Whoever has the key can read and change everything of this tenant, and nothing of another.

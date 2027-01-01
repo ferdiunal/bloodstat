@@ -17,6 +17,7 @@ import { useOpen } from '@/components/tenant.tsx';
 import type { Api, Page as Answers, Tenant } from '@/lib/api.ts';
 import { useAsk } from '@/lib/data.tsx';
 import { t } from '@/lib/i18n.ts';
+import { pageOf } from '@/lib/pages.ts';
 import { useTable } from '@/lib/params.ts';
 import { useBloodstat } from '@/lib/session.tsx';
 import { isName, newId, wrongId } from '@/lib/tenants.ts';
@@ -67,7 +68,7 @@ function Tenants({ admin }: { admin: Api }) {
   const { busy, open } = useOpen();
   const tenants = useAsk(['tenants'], (_, signal) => admin.send<Answers<Tenant>>('GET', '/v1/tenants', undefined, signal));
   const here = project.tenant_id ?? null;
-  const manage = (id: string) => router.push(`/tenants/manage?id=${encodeURIComponent(id)}` as never);
+  const manage = (id: string) => router.push(pageOf('/tenants/manage', id) as never);
   const cols = useMemo<Col<Tenant>[]>(() => {
     const mark = (x: Tenant) => (x.id === busy ? <Spinner size="sm" /> : x.id === here ? <Badge variant="secondary">{t('Open now')}</Badge> : null);
     return [

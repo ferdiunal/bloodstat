@@ -9,6 +9,7 @@ import type { EventDetail } from '@/lib/api.ts';
 import { useAsk } from '@/lib/data.tsx';
 import { dayName, eventName, hourName, show } from '@/lib/format.ts';
 import { t } from '@/lib/i18n.ts';
+import { pageOf } from '@/lib/pages.ts';
 import { useBloodstat } from '@/lib/session.tsx';
 import type { EventRow } from '@/lib/sql.ts';
 import { toWall } from '@/lib/time.ts';
@@ -31,11 +32,11 @@ export const whoIs = (e: { name: string | null; distinctId: string }): string =>
 export const shortId = (id: string): string => (/^[0-9a-f-]{32,}$/i.test(id) ? t('Visitor {id}', { id: id.slice(-4) }) : id);
 
 /** Everything that is known about an event. */
-function Detail({ event, onPerson }: { event: EventRow; onPerson?: (id: number) => void }) {
+function Detail({ event, onPerson }: { event: EventRow; onPerson?: (id: string) => void }) {
   const more = useAsk(['event', event.id], (api, signal) => api.get<EventDetail>(`events/${event.id}/`, undefined, signal), { keep: false });
   return (
     <View className="gap-4">
-      {onPerson ? <Button size="sm" variant="outline" className="self-start" onPress={() => onPerson(event.person)}>{t('About this person')}</Button> : null}
+      {onPerson ? <Button size="sm" variant="outline" className="self-start" onPress={() => onPerson(event.distinctId)}>{t('About this person')}</Button> : null}
       <Answer of={more} height={320}>
         {(d) => <Facts of={Object.entries(d.properties).sort(([a], [b]) => Number(a.startsWith('$')) - Number(b.startsWith('$'))).map(([k, v]) => [k, show(v)])} />}
       </Answer>
@@ -62,7 +63,7 @@ export function useEventDrawer(people = true): { open: (e: EventRow) => void; dr
             <>
               <Drawer.Header title={eventName(event.event)} description={t('{time}, by {person}', { time: clock(event.at, true), person: whoIs(event) })} />
               <Drawer.Body contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
-                <Detail event={event} onPerson={people ? (id) => { setShown(false); router.push(`/people/${id}` as never); } : undefined} />
+                <Detail event={event} onPerson={people ? (id) => { setShown(false); router.push(pageOf('/person', id) as never); } : undefined} />
               </Drawer.Body>
             </>
           ) : null}

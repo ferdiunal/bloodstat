@@ -11,7 +11,7 @@ export interface Step { event: string; page?: string }
 /** `/checkout` means the page, and anything else an event. */
 export const stepFrom = (text: string): Step => (text.startsWith('/') ? { event: '$pageview', page: text } : { event: text });
 
-const node = (s: Step) => ({
+export const nodeOf = (s: Step) => ({
   kind: 'EventsNode',
   event: s.event,
   ...(s.page ? { properties: [{ key: '$pathname', type: 'event', operator: 'exact', value: [s.page] }] } : {}),
@@ -101,7 +101,7 @@ export const SPLITS: { id: string; label: string }[] = [
 
 export const funnelQuery = (steps: Step[], range: string, within: string, by: string) => ({
   kind: 'FunnelsQuery',
-  series: steps.map(node),
+  series: steps.map(nodeOf),
   dateRange: { date_from: since(range) },
   funnelsFilter: { funnelWindowInterval: windowOf(within).count, funnelWindowIntervalUnit: windowOf(within).unit },
   ...split(by),

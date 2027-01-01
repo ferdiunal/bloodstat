@@ -35,6 +35,13 @@ export interface TableState {
  *  after it. */
 export function useTable(size = 25): TableState {
   const { one, many, set } = useParams();
+  // Links to Bloodstat's own lists, from before the panel. They become filters.
+  const [event, person, find] = [one('event'), one('person'), one('find')];
+  useEffect(() => {
+    if (!event && !person && !find) return;
+    const rules: Rule[] = [...(event ? [{ column: 'event', op: 'in' as const, values: [event] }] : []), ...(person ? [{ column: 'distinct_id', op: 'in' as const, values: [person] }] : [])];
+    set({ ...(rules.length ? filterParams(rules, false) : {}), ...(find ? { q: find } : {}), event: undefined, person: undefined, find: undefined });
+  }, [event, person, find, set]);
   const all = JSON.stringify([many('f'), one('join'), many('sort'), one('page'), one('size'), one('q')]);
   const query = useMemo(() => {
     const [f, join, sort, page, per, q] = JSON.parse(all) as [string[], string, string[], string, string, string];

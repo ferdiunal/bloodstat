@@ -1,4 +1,4 @@
-# The panel as an image. It shows the panel at /panel, and passes everything else on to your Bloodstat.
+# The panel as an image. It shows the panel, and passes on to your Bloodstat what apps and programs ask.
 #
 #   docker build -t bloodstat-panel panel
 #   docker run -p 8080:8080 -e BLOODSTAT_URL=http://10.0.0.5:7777 bloodstat-panel
@@ -22,5 +22,5 @@ COPY --from=build /panel/dist ./dist
 COPY serve.mjs ./
 USER node
 EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD wget -qO /dev/null "http://127.0.0.1:$PORT/panel/" || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s CMD wget -qO /dev/null "http://127.0.0.1:$PORT/" || exit 1
 CMD ["node", "serve.mjs"]

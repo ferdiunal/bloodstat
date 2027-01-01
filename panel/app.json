@@ -25,10 +25,9 @@
       "output": "single",
       "favicon": "./assets/favicon.png"
     },
-    "plugins": ["expo-router", "expo-font", "expo-secure-store", "expo-web-browser"],
+    "plugins": ["expo-router", "expo-font", "expo-secure-store"],
     "experiments": {
-      "typedRoutes": true,
-      "baseUrl": "/panel"
+      "typedRoutes": true
     }
   }
 }

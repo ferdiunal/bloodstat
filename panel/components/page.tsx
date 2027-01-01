@@ -9,8 +9,10 @@ import { Text } from 'panelui-native/primitives/text';
 import { useState, type ReactNode } from 'react';
 import { RefreshControl, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ApiError } from '@/lib/api.ts';
 import { PageFocus, useView } from '@/lib/data.tsx';
 import { t } from '@/lib/i18n.ts';
+import { useBloodstat } from '@/lib/session.tsx';
 import { RANGES } from '@/lib/time.ts';
 import { Segments } from './segments.tsx';
 import { useInk } from './theme.ts';
@@ -123,6 +125,25 @@ export function Nothing({ title, children, action }: { title: string; children?:
       </EmptyState.Header>
       {action ? <EmptyState.Content>{action}</EmptyState.Content> : null}
     </EmptyState>
+  );
+}
+
+/** Whether Bloodstat answered that it doesn't have that. */
+export const isGone = (error: unknown): boolean => error instanceof ApiError && error.status === 404;
+
+/** A page for something that isn't there. Most often that is an old link, or one from another tenant. `shared` is for what belongs to none. */
+export function Gone({ title, back, shared }: { title: string; back: { title: string; href: string }; shared?: boolean }) {
+  const { project } = useBloodstat();
+  const router = useRouter();
+  const tenant = shared || project.tenant_id === undefined ? null : project.tenant_id ? project.name : t('Main Bloodstat');
+  return (
+    <Page title={title} back={back}>
+      <Section>
+        <Nothing title={title} action={<Button size="sm" onPress={() => router.dismissTo(back.href as never)}>{t('See all')}</Button>}>
+          {tenant === null ? t('Somebody has deleted it, or the link is wrong.') : t('Somebody has deleted it, or it belongs to another tenant. {tenant} is open now.', { tenant })}
+        </Nothing>
+      </Section>
+    </Page>
   );
 }
 

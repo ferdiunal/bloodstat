@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import { Api, ApiError, readAddress, type Project } from './api.ts';
 import { t } from './i18n.ts';
 import { load, save } from './storage.ts';
+import { readNext } from './pages.ts';
 
 const WEB = Platform.OS === 'web';
 
@@ -11,7 +12,7 @@ const WEB = Platform.OS === 'web';
 type Start = 'login' | 'list' | 'overview' | null;
 
 /** `admin` asks about all tenants, and is there for somebody who signed in with TENANTS_KEY. */
-interface In { state: 'in'; api: Api; project: Project; admin: Api | null; start: Start; round: number }
+interface In { state: 'in'; api: Api; project: Project; admin: Api | null; start: Start; round: number; /** Where the link to the login wanted to go. */ next: string | null }
 type State = { state: 'looking' } | { state: 'out'; why: string | null; address: string } | In;
 
 interface Session {
@@ -31,6 +32,16 @@ interface Session {
 
 const Context = createContext<Session | null>(null);
 
+/** What is in a link such as `/login?key=key_…&next=/sql`, which Bloodstat prints when it starts. The key leaves the address
+ *  at once, where somebody could read it, and where the browser would remember it. */
+function takeLink(): { key: string | null; next: string | null } {
+  if (!WEB || window.location.pathname !== '/login') return { key: null, next: null };
+  const q = new URLSearchParams(window.location.search);
+  const next = readNext(q.get('next'));
+  if (q.has('key')) window.history.replaceState(window.history.state, '', `/login${next ? `?next=${encodeURIComponent(next)}` : ''}`);
+  return { key: q.get('key'), next };
+}
+
 const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -38,6 +49,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [moved, setMoved] = useState(false);
   const round = useRef(0);
   const going = useRef(false);
+  const next = useRef<string | null>(null);
   const queries = useQueryClient();
 
   const refused = useCallback((what: 'key' | 'tenant') => {
@@ -62,7 +74,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       };
       queries.clear();
       setMoved(false);
-      setNow({ state: 'in', api: new Api(base, key, mine, project.tenant_id), project, admin: admin ? new Api(base, secret, () => { if (n === round.current) refused('key'); }) : null, start, round: n });
+      setNow({ state: 'in', api: new Api(base, key, mine, project.tenant_id), project, admin: admin ? new Api(base, secret, () => { if (n === round.current) refused('key'); }) : null, start, round: n, next: next.current });
+      next.current = null;
       if (WEB) await save('admin', admin ? 'yes' : null);
     };
     /** With TENANTS_KEY a phone gets the key of the tenant, and a browser gets cookies. */
@@ -81,24 +94,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const toList = (base: string, secret: string | null) => openWith(new Api(base, secret), secret, null, 'list');
     return { enter, openWith, toList };
   }, [queries, refused]);
-
-  useEffect(() => {
-    void (async () => {
-      const [address, key, admin] = await Promise.all([WEB ? '' : load('address'), WEB ? null : load('key'), load('admin')]);
-      const secret = WEB ? null : admin;
-      if (!WEB && !(address && key)) return setNow({ state: 'out', why: null, address: address ?? '' });
-      try {
-        await enter(address ?? '', key, secret).catch((e: unknown) => {
-          if (admin && e instanceof ApiError && e.status === 401) return toList(address ?? '', secret).catch(() => { throw e; });
-          throw e;
-        });
-      } catch (e) {
-        // Nobody has signed in yet, which is no mistake.
-        const quiet = WEB && e instanceof ApiError && e.status === 401;
-        setNow({ state: 'out', why: quiet ? null : why(e), address: address ?? '' });
-      }
-    })();
-  }, [enter, toList]);
 
   const signIn = useCallback(async (address: string, given: string): Promise<string | null> => {
     const key = given.trim();
@@ -132,6 +127,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return e instanceof ApiError && e.status === 401 ? t("That isn't the key.") : why(e);
     }
   }, [enter, openWith]);
+
+  useEffect(() => {
+    void (async () => {
+      const link = takeLink();
+      next.current = link.next;
+      if (link.key) {
+        const wrong = await signIn('', link.key);
+        if (wrong) setNow({ state: 'out', why: wrong, address: '' });
+        return;
+      }
+      const [address, key, admin] = await Promise.all([WEB ? '' : load('address'), WEB ? null : load('key'), load('admin')]);
+      const secret = WEB ? null : admin;
+      if (!WEB && !(address && key)) return setNow({ state: 'out', why: null, address: address ?? '' });
+      try {
+        await enter(address ?? '', key, secret).catch((e: unknown) => {
+          if (admin && e instanceof ApiError && e.status === 401) return toList(address ?? '', secret).catch(() => { throw e; });
+          throw e;
+        });
+      } catch (e) {
+        // Nobody has signed in yet, which is no mistake.
+        const quiet = WEB && e instanceof ApiError && e.status === 401;
+        setNow({ state: 'out', why: quiet ? null : why(e), address: address ?? '' });
+      }
+    })();
+  }, [enter, toList, signIn]);
 
   const signOut = useCallback(async () => {
     const address = now.state === 'in' ? now.api.base : '';

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { fileFor, makeServer } from '../serve.mjs';
+import { fileFor, isPage, makeServer, movedTo } from '../serve.mjs';
 
 let bloodstat; let panel; let at; let port; const seen = [];
 const listen = (s) => new Promise((done) => s.listen(0, '127.0.0.1', () => done(s.address().port)));
@@ -39,30 +39,45 @@ const raw = (line) => new Promise((done, fail) => {
 });
 
 test('pages and files of the panel', async () => {
-  for (const page of ['/panel', '/panel/', '/panel/people/7', '/panel/sql?q=a.js']) {
+  for (const page of ['/', '/people', '/person?id=a%2Fb.js', '/survey?id=0192-x&edit=1', '/sql?q=a.js', '/heatmaps?page=x', '/replay?id=s', '/login?key=k', '/setup', '/feature-flags', '/tenants/manage?id=7', '/panels', '/events']) {
     const r = await fetch(at + page);
     assert.equal(await r.text(), '<p>panel</p>', page);
     assert.equal(r.headers.get('cache-control'), 'no-cache');
+    // Nothing that a visitor sent can run.
+    assert.match(r.headers.get('content-security-policy'), /script-src 'self';/);
   }
-  const file = await fetch(`${at}/panel/_expo/app-1.js`);
+  const file = await fetch(`${at}/_expo/app-1.js`);
   assert.match(file.headers.get('content-type'), /javascript/);
   assert.match(file.headers.get('cache-control'), /immutable/);
-  assert.equal((await fetch(`${at}/panel/_expo/app-2.js`)).status, 404);
-  assert.equal((await fetch(`${at}/panel`, { method: 'POST' })).status, 405);
+  assert.equal((await fetch(`${at}/_expo/app-2.js`)).status, 404);
+});
+
+test('links from when the panel was below /panel', async () => {
+  for (const [old, now] of [
+    ['/panel', '/'], ['/panel/', '/'], ['/panel/sql?q=SELECT%201?', '/sql?q=SELECT%201?'], ['/panel/flags', '/feature-flags'], ['/panel/flags/12', '/flag?id=12'],
+    ['/panel/surveys/0192-x', '/survey?id=0192-x'], ['/panel/cohorts/3', '/cohort?id=3'], ['/panel/errors/0192', '/error?id=0192'], ['/panel/events?range=7d', '/events?range=7d'],
+    // These would lead to another website.
+    ['/panel//evil.example', '/evil.example'], ['/panel/\\evil.example', '/evil.example'], ['/panel///\\/evil.example/x', '/evil.example/x'], ['/panel/constructor/x', '/constructor/x'],
+  ]) {
+    assert.equal(movedTo(old), now);
+    const answer = await raw(old);
+    assert.match(answer, /^HTTP\/1.1 301/);
+    assert.equal(/\r\nlocation: (.*)\r\n/i.exec(answer)[1], now);
+  }
 });
 
 test('no way out of the folder', async () => {
-  for (const way of ['/panel/../secret.txt', '/panel/..%2fsecret.txt', '/panel/%2e%2e/secret.txt', '/panel/_expo/..%2f..%2fsecret.txt', '/panel/%00', '/panel/%zz']) {
+  for (const way of ['/../secret.txt', '/..%2fsecret.txt', '/%2e%2e/secret.txt', '/_expo/..%2f..%2fsecret.txt', '/%00', '/%zz']) {
     assert.doesNotMatch(await raw(way), /secret$/, way);
   }
-  assert.equal(fileFor('/a/dist', '/panel/..%2fdist-old/x'), null);
-  assert.equal(fileFor('/a/dist', '/panel/x/y.js'), '/a/dist/x/y.js');
+  assert.equal(fileFor('/a/dist', '/..%2fdist-old/x'), null);
+  assert.equal(fileFor('/a/dist', '/x/y.js'), '/a/dist/x/y.js');
 });
 
 test('an address that makes no sense does no harm', async () => {
   assert.match(await raw('//'), /^HTTP\/1.1 (200|400)/);
-  assert.match(await raw('http://[/panel'), /^HTTP\/1.1 (200|400)/);
-  assert.equal((await fetch(`${at}/panel`)).status, 200);
+  assert.match(await raw('http://[/people'), /^HTTP\/1.1 (200|400)/);
+  assert.equal((await fetch(`${at}/`)).status, 200);
 });
 
 test('everything else goes to Bloodstat and back', async () => {
@@ -74,8 +89,19 @@ test('everything else goes to Bloodstat and back', async () => {
   const [got] = seen;
   assert.deepEqual([got.method, got.url, got.body, got.headers.cookie, got.headers.authorization], ['POST', '/login?next=/x', 'key=1', 'bloodstat=1', 'Bearer k']);
   assert.equal(got.headers.host, `127.0.0.1:${port}`);
-  // Something that only begins with the same letters isn't the panel.
-  assert.deepEqual(await (await fetch(`${at}/panels`)).json(), { ok: true });
+  // At the address of a page, whatever isn't about looking at it is for Bloodstat.
+  for (const method of ['POST', 'PUT', 'OPTIONS', 'DELETE']) assert.deepEqual(await (await fetch(`${at}/setup`, { method })).json(), { ok: true }, method);
+});
+
+test('every address that a library sends to goes to Bloodstat', async () => {
+  const front = await readFile(new URL('../../src/front.blood', import.meta.url), 'utf8');
+  const routes = /fn sdk_route\(.*?\n\}\n/s.exec(front)[0];
+  const paths = [...routes.matchAll(/(?<!ends_with\()"(\/[^"]+)"/g)].map((x) => x[1]);
+  assert.ok(paths.length > 25, 'the list is there');
+  for (const path of [...paths, '/array/phc_x/config.js', '/static/recorder.js', '/api/projects/1/query/', '/mcp', '/_/x/shop.html', '/health', '/logout', '/icon.svg', '/replay/file', '/heatmaps/places', '/flags/definitions', '/v1/open']) {
+    assert.equal(isPage('GET', path), false, path);
+  }
+  for (const page of await readdir(new URL('../app', import.meta.url))) if (/^[a-z-]+\.tsx$/.test(page)) assert.equal(isPage('GET', `/${page.slice(0, -4)}`), true, page);
 });
 
 test('it says when Bloodstat is away', async () => {
@@ -84,6 +110,6 @@ test('it says when Bloodstat is away', async () => {
   const r = await fetch(`${there}/api/projects/1/`);
   assert.equal(r.status, 502);
   assert.match((await r.json()).detail, /doesn't answer/);
-  assert.equal((await fetch(`${there}/panel`)).status, 503);
+  assert.equal((await fetch(`${there}/people`)).status, 503);
   lonely.close();
 });

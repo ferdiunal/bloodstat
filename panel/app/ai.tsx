@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { CodeBlock } from 'panelui-native/components/code-block';
 import { Text } from 'panelui-native/primitives/text';
 import { useMemo } from 'react';
@@ -10,8 +11,9 @@ import { Actions, Answer, Columns, Nothing, Page, RangeTabs, Section } from '@/c
 import { useScope } from '@/components/scope.tsx';
 import type { Table } from '@/lib/api.ts';
 import { useSpan, useSql, useView } from '@/lib/data.tsx';
-import { dollars, pointName, pretty, short, show } from '@/lib/format.ts';
+import { dollars, pointName, pretty, seconds, short } from '@/lib/format.ts';
 import { t } from '@/lib/i18n.ts';
+import { pageOf } from '@/lib/pages.ts';
 import { fillPoints, periods, pointsSql } from '@/lib/sql.ts';
 
 // The same questions as in ../src/ai.blood.
@@ -25,13 +27,12 @@ import { wrapOpenAI } from '@posthog/ai/openai'
 const posthog = new PostHog(token, { host })
 const openai = wrapOpenAI(new OpenAI({ apiKey }), { posthog })`;
 
-const seconds = (s: number): string => t('{s} s', { s: s < 10 ? show(Math.round(s * 10) / 10) : pretty(s) });
-
 export default function Ai() {
   const span = useSpan();
   const { range } = useView();
   const clock = useClock();
   const scope = useScope();
+  const router = useRouter();
   const where = `${CALL} AND ${periods(span, scope.sql).now}`;
   const sums = useSql(`SELECT ${COST}, count(), sum(toFloat(properties.$ai_input_tokens)), sum(toFloat(properties.$ai_output_tokens)), quantile(0.5)(toFloat(properties.$ai_latency)), countIf(toString(properties.$ai_is_error) = 'true'), countIf(properties.$ai_total_cost_usd IS NULL) FROM events WHERE ${where}`);
   const n = (i: number) => Number(sums.data?.rows[0]?.[i] ?? 0);
@@ -40,7 +41,7 @@ export default function Ai() {
   const top = (column: string) => `SELECT ${column} AS name, ${COST} AS cost, count() AS calls FROM events WHERE ${where} GROUP BY name ORDER BY cost DESC, calls DESC LIMIT 8`;
   const models = useSql(top('properties.$ai_model'), { enabled: some });
   const people = useSql(top('distinct_id'), { enabled: some });
-  const calls = useSql(`SELECT toUnixTimestamp64Milli(timestamp), person.properties.name, distinct_id, properties.$ai_model, properties.$ai_input_tokens, properties.$ai_output_tokens, properties.$ai_latency, properties.$ai_total_cost_usd, toString(properties.$ai_is_error) FROM events WHERE ${where} ORDER BY timestamp DESC LIMIT 60`, { enabled: some });
+  const calls = useSql(`SELECT toUnixTimestamp64Milli(timestamp), person.properties.name, distinct_id, properties.$ai_model, properties.$ai_input_tokens, properties.$ai_output_tokens, properties.$ai_latency, properties.$ai_total_cost_usd, toString(properties.$ai_is_error), properties.$ai_trace_id, uuid FROM events WHERE ${where} ORDER BY timestamp DESC LIMIT 60`, { enabled: some });
   const times = useMemo(() => Array.from({ length: span.points }, (_, i) => span.start + i * span.step), [span]);
   const curves = useMemo(() => [{ key: 'cost', name: t('spent'), data: fillPoints(span, points.data?.rows ?? []), colour: 1 as const }], [span, points.data]);
   const bars = (answer: Table, column: string, nameOf: (s: string) => string) => answer.rows.map(([v, cost, times]) => {
@@ -79,7 +80,7 @@ export default function Ai() {
               <Section title={t('Models')}><Answer of={models} height={200}>{(x) => <Bars bars={bars(x, '$ai_model', (s) => s)} onPress={(b) => scope.toggle('$ai_model', b.id || null)} />}</Answer></Section>
               <Section title={t('People')}><Answer of={people} height={200}>{(x) => <Bars bars={bars(x, 'distinct_id', shortId)} onPress={(b) => scope.toggle('distinct_id', b.id || null)} />}</Answer></Section>
             </Columns>
-            <Section title={t('Newest calls')}><Answer of={calls} height={400}>{() => (list ? <TableView table={list} /> : null)}</Answer></Section>
+            <Section title={t('Newest calls')}><Answer of={calls} height={400}>{(x) => (list ? <TableView table={list} onOpen={(i) => { const r = x.rows[i]!; router.push((r[9] ? pageOf('/trace', String(r[9])) : pageOf('/event', String(r[10]))) as never); }} /> : null)}</Answer></Section>
           </View>
         )}
       </Answer>

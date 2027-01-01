@@ -1,4 +1,3 @@
-import { useLocalSearchParams } from 'expo-router';
 import { Button } from 'panelui-native/components/button';
 import { Text } from 'panelui-native/primitives/text';
 import { useMemo } from 'react';
@@ -8,12 +7,13 @@ import { TimeChart } from '@/components/charts.tsx';
 import { useDo } from '@/components/do.tsx';
 import { EventList } from '@/components/events.tsx';
 import { Bars, Figure } from '@/components/lists.tsx';
-import { Answer, Columns, Nothing, Page, RangeTabs, Section } from '@/components/page.tsx';
+import { Answer, Columns, Gone, isGone, Nothing, Page, RangeTabs, Section } from '@/components/page.tsx';
 import type { Issue, IssueStatus } from '@/lib/api.ts';
 import { useAsk, useSpan, useSql, useView } from '@/lib/data.tsx';
 import { framesOf, ISSUE_STATES, titleOf } from '@/lib/errors.ts';
 import { ago, pointName, pretty, valueName } from '@/lib/format.ts';
 import { m, t } from '@/lib/i18n.ts';
+import { useParams } from '@/lib/params.ts';
 import { eventsSql, fillPoints, periods, pointsSql, quote, readEvent, topSql } from '@/lib/sql.ts';
 
 const MOVES: Record<IssueStatus, { to: IssueStatus; title: string; done: string }[]> = {
@@ -34,11 +34,11 @@ function Top({ name, title, where }: { name: string; title: string; where: strin
 }
 
 export default function ErrorPage() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const id = useParams().one('id');
   const { now } = useView();
   const span = useSpan();
   const { busy, act } = useDo();
-  const answer = useAsk(['issue', id], (api, signal) => api.get<Issue>(`error_tracking/issues/${id}/`, undefined, signal));
+  const answer = useAsk(['issue', id], (api, signal) => api.get<Issue>(`error_tracking/issues/${encodeURIComponent(id)}/`, undefined, signal), { enabled: !!id, keep: false });
   const issue = answer.data;
   const only = `event = '$exception' AND properties.$issue = ${quote(issue?.fingerprint ?? '')}`;
   const where = `${periods(span).now} AND ${only}`;
@@ -48,8 +48,10 @@ export default function ErrorPage() {
   const stack = useSql(`SELECT properties.$exception_list FROM events WHERE ${only} ORDER BY timestamp DESC LIMIT 1`, { enabled });
   const times = useMemo(() => Array.from({ length: span.points }, (_, i) => span.start + i * span.step), [span]);
   const curves = useMemo(() => [{ key: 'n', name: t('times'), data: fillPoints(span, points.data?.rows ?? []), colour: 1 as const }], [span, points.data]);
+  const back = { title: t('Errors'), href: '/errors' };
+  if (!id || isGone(answer.error)) return <Gone title={t("This error isn't here")} back={back} />;
   return (
-    <Page title={issue ? titleOf(issue) : t('Error')} about={issue ? (issue.name && issue.source ? t('{error} in {file}', { error: issue.name, file: issue.source }) : issue.name ?? issue.source ?? ' ') : ' '} back={{ title: t('Errors'), href: '/errors' }} actions={<RangeTabs />}>
+    <Page title={issue ? titleOf(issue) : t('Error')} about={issue ? (issue.name && issue.source ? t('{error} in {file}', { error: issue.name, file: issue.source }) : issue.name ?? issue.source ?? ' ') : ' '} back={back} actions={<RangeTabs />}>
       <Answer of={answer} height={500}>
         {(x) => (
           <View className="gap-4">

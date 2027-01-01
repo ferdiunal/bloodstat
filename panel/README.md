@@ -1,20 +1,22 @@
 # The panel
 
-A second dashboard for Bloodstat, made with [PanelUI](https://panelui.dev). It is one app for iPhones, Android phones and the browser, in Turkish and in English. It only talks to [the API](../docs/api.md), so Bloodstat itself stays as it is, and its own pages keep working next to it.
+A second dashboard for Bloodstat, made with [PanelUI](https://panelui.dev). It is one app for iPhones, Android phones and the browser, in Turkish and in English. It takes the place of Bloodstat's own pages, at the same addresses, and Bloodstat itself stays as it is.
 
 | Page | What you can do there |
 | --- | --- |
 | Overview | Compare with the time before, press a page, a source or a device to see only that, and see your saved charts |
 | Live events | Watch events come in, look through the older ones, and open one to see everything in it |
 | Trends, Funnels, Retention | Build a chart, keep a link to it, and add it to the overview |
-| Replays | Find a visit. Bloodstat's own player opens it |
-| People, Cohorts | Look somebody up, and go through their visits |
-| Flags | Turn a flag on or off, and drag how many people get it |
-| Experiments, Surveys | See who is ahead and how sure that is, pause, stop, and give everybody the better variant |
+| Heatmaps | See where people click, move and how far they scroll, on a picture of the page itself, for computers and phones |
+| Replays | Find a visit and play it, at up to eight times the speed. Press something that happened to see it |
+| People, Cohorts | Look somebody up, go through their visits, and make groups of people |
+| Flags | Make a flag, turn it on or off, and drag how many people get it |
+| Experiments, Surveys | Make one, see who is ahead and how sure that is, pause, stop, and give everybody the better variant |
 | Errors | See what breaks and where in the code, and mark it as solved |
-| AI costs, SQL | See what your AI calls cost, and ask anything else |
+| AI costs, SQL | See what your AI calls cost, read a conversation step by step, and ask anything else |
+| Set up | Copy the code for your site and your coding agent, take the token of an app you have, and turn recording on or off |
 
-To make cohorts, experiments and surveys, and for heatmaps, the panel sends you to Bloodstat's own pages.
+Links to pages below `/panel`, where the panel was before, lead to the new addresses.
 
 ## Filters
 
@@ -43,9 +45,9 @@ npm run build
 npm run serve
 ```
 
-Open http://localhost:8080/panel, and sign in with the key that Bloodstat printed.
+Open http://localhost:8080, and sign in with the key that Bloodstat printed.
 
-`serve.mjs` needs nothing from `node_modules`. It serves `dist`, and passes everything else on to Bloodstat:
+`serve.mjs` needs nothing from `node_modules`. It serves `dist`, and passes on to Bloodstat what isn't a page: everything that SDKs send, the API, and whatever changes something. Apps use the address of the panel as their `api_host`.
 
 | Variable | What it is | If you leave it out |
 | --- | --- | --- |
@@ -62,7 +64,7 @@ cd panel
 docker compose up -d
 ```
 
-Open http://localhost:8080/panel. Bloodstat makes a key when it starts for the first time, and this shows it:
+Open http://localhost:8080. Bloodstat makes a key when it starts for the first time, and this shows it:
 
 ```bash
 docker compose logs bloodstat
@@ -96,34 +98,34 @@ For many tenants, each with their own data, start the one in [tenants](../tenant
 
 With Docker you don't need this part.
 
+The panel and Bloodstat share one address, because the panel uses the login of Bloodstat. Its cookie can't be read by scripts, and the browser keeps no key.
 
-The panel and Bloodstat have to share one address, because the panel uses the login of Bloodstat. Its cookie can't be read by scripts, and the browser keeps no key.
+Copy `serve.mjs` and `dist` to the server, for example to `/srv/panel`. Nothing else is needed but Node. This is `/etc/systemd/system/bloodstat-panel.service`:
 
-Copy `dist` to the server, for example to `/srv/panel`. With Caddy:
+```
+[Service]
+ExecStart=/usr/bin/node /srv/panel/serve.mjs
+Environment=BLOODSTAT_URL=http://localhost:7777 PORT=8080
+DynamicUser=yes
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+systemctl enable --now bloodstat-panel
+```
+
+Then let your web server pass everything on to the panel instead of Bloodstat. With Caddy:
 
 ```
 stats.yourcompany.com {
-	handle_path /panel* {
-		root * /srv/panel
-		try_files {path} /index.html
-		file_server
-	}
-	handle {
-		reverse_proxy localhost:7777
-	}
+	reverse_proxy localhost:8080
 }
 ```
 
-With nginx, inside the `server` that already passes requests on to Bloodstat:
-
-```nginx
-location /panel {
-    alias /srv/panel;
-    try_files $uri /panel/index.html;
-}
-```
-
-To use another path than `/panel`, change `baseUrl` in `app.json` and `BASE` in `serve.mjs`, and build again.
+With nginx it is the address in `proxy_pass` that changes, to `http://localhost:8080`.
 
 ## On a phone
 
@@ -141,7 +143,7 @@ Use an address with `https`. With plain `http`, others could read your key on th
 BLOODSTAT_URL=http://localhost:7777 npm run web
 ```
 
-This passes the API on, so that the login works while you change things. The address is http://localhost:8081, without `/panel`.
+This passes the API on, so that the login works while you change things. The address is http://localhost:8081.
 
 ```bash
 npm test
@@ -154,4 +156,5 @@ npm run typecheck
 - `app/` has one file for each page, and its address is its place in the folder.
 - `components/` has what pages share, and `lib/` has everything without a look: the API, the SQL and the numbers.
 - `lib/table.ts` has the filters, `lib/where.ts` makes SQL of them, and `components/table.tsx` is the table of every list.
+- `components/player.dom.tsx` and `components/heatmap.dom.tsx` show websites, so on a phone they run in a browser inside the app. They get everything they need from the page around them.
 - `global.css` has the colours.

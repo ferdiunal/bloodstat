@@ -58,6 +58,9 @@ export function length(seconds: number): string {
   return t('{d} d', { d: Math.round(s / 86_400) });
 }
 
+/** How long an answer took, where a tenth of a second says something. */
+export const seconds = (s: number): string => t('{s} s', { s: s < 10 ? show(Math.round(s * 10) / 10) : pretty(s) });
+
 export function ago(ms: number, now: number): string {
   const s = Math.max(0, Math.round((now - ms) / 1000));
   if (s < 5) return t('now');

@@ -15,15 +15,22 @@ export interface Table { columns: string[]; rows: unknown[][]; more: boolean; re
 
 /** When one server has many tenants, `tenant_id` says whose this is, and is null for the main Bloodstat. `admin` is there in a
  *  browser where somebody may open all of them. See ../../tenants. */
-export interface Project { name: string; timezone: string; api_token: string; ingested_event: boolean; tenant_id?: string | null; admin?: true }
+export interface Project { name: string; timezone: string; api_token: string; ingested_event: boolean; session_recording_opt_in: boolean; tenant_id?: string | null; admin?: true }
 
 export interface Tenant { id: string; name: string; api_token: string; created_at: string; updated_at: string }
 
+/** What somebody has to be or to have done. Only those about something people did have the fields of the second line. */
+export interface Condition {
+  key: string; type?: string; operator?: string; value?: unknown; negation?: boolean;
+  operator_value?: number; time_value?: number | string; time_interval?: string; event_type?: string; event_filters?: unknown[] | null; explicit_datetime?: unknown; explicit_datetime_to?: unknown;
+}
+
+export interface Group { properties?: Condition[]; rollout_percentage?: number | null; variant?: string | null; aggregation_group_type_index?: number | null }
 export interface Flag {
-  id: number; key: string; name: string; active: boolean; created_at: string; creation_context: string;
+  id: number; key: string; name: string; active: boolean; created_at: string; creation_context: string; experiment_set?: number[];
   filters: {
-    groups?: { properties?: { key: string; type?: string; operator?: string; value?: unknown }[]; rollout_percentage?: number | null; variant?: string | null }[];
-    multivariate?: { variants: Variant[] } | null;
+    groups?: Group[]; multivariate?: { variants: Variant[] } | null; payloads?: Record<string, unknown>;
+    aggregation_group_type_index?: number | null; early_exit?: boolean; feature_enrollment?: boolean | null; holdout?: object | null;
   };
 }
 export interface Variant { key: string; name?: string; rollout_percentage: number }
@@ -31,7 +38,7 @@ export interface Variant { key: string; name?: string; rollout_percentage: numbe
 export interface Metric { kind: string; metric_type: string; name?: string }
 export interface Experiment {
   id: number; name: string; description: string; status: string; start_date: string | null; end_date: string | null;
-  feature_flag_key: string; parameters: { feature_flag_variants?: Variant[] }; metrics: Metric[];
+  feature_flag_key: string; feature_flag: { id: number } | null; parameters: { feature_flag_variants?: Variant[] }; metrics: Metric[]; metrics_secondary?: Metric[];
 }
 export interface Arm {
   key: string; number_of_samples: number; sum: number; step_counts: number[] | null; validation_failures: string[];
@@ -41,7 +48,10 @@ export interface Outcome { baseline: Arm; variant_results: Arm[]; excluded_multi
 
 export interface Survey {
   id: string; name: string; description: string; start_date: string | null; end_date: string | null;
-  questions: { id: string; type: string; question: string }[]; conditions: { url?: string } | null;
+  type: string; questions: Question[]; conditions: { url?: string; urlMatchType?: string; linkedFlagVariant?: string } | null; linked_flag_id: number | null;
+}
+export interface Question {
+  id: string; type: string; question: string; choices?: string[]; link?: string | null; scale?: number; display?: string; lowerBoundLabel?: string; upperBoundLabel?: string;
 }
 export interface SurveyStats {
   stats: Record<string, { total_count: number; unique_persons: number } | undefined>;
@@ -56,7 +66,10 @@ export interface SurveyAnswer {
   answers: { question_id: string; question_text: string; question_type: string; answer: string | string[] | null }[];
 }
 
-export interface Cohort { id: number; name: string; description: string; count: number | null; is_static: boolean; created_at: string }
+export interface Cohort {
+  id: number; name: string; description: string; count: number | null; is_static: boolean; created_at: string;
+  query?: object | null; filters?: { properties?: { type?: string; values?: Condition[] } };
+}
 
 export interface Person {
   id: number; uuid: string; name: string; distinct_ids: string[]; properties: Record<string, unknown>;
@@ -142,7 +155,8 @@ export class Api {
     try {
       json = JSON.parse(text);
     } catch {
-      throw new ApiError(t('There is something else than Bloodstat at {address}.', { address: this.base || t('this address') }), r.ok ? 404 : r.status);
+      // 404 is only for what Bloodstat itself doesn't have.
+      throw new ApiError(t('There is something else than Bloodstat at {address}.', { address: this.base || t('this address') }), r.ok || r.status === 404 ? 421 : r.status);
     }
     if (r.ok) return json as T;
     const { code, detail } = json as { code?: unknown; detail?: unknown };
@@ -155,6 +169,46 @@ export class Api {
   post = <T,>(path: string, body: unknown = {}, signal?: AbortSignal) => this.send<T>('POST', PROJECT + path, body, signal);
   patch = <T,>(path: string, body: unknown) => this.send<T>('PATCH', PROJECT + path, body);
   remove = (path: string) => this.send<void>('DELETE', PROJECT + path);
+
+  /** A recording, one thing that happened on each line. They are large, so they stay as text until they are played. */
+  async recording(id: string, signal?: AbortSignal): Promise<string> {
+    const r = await this.raw('GET', `${PROJECT}session_recordings/${encodeURIComponent(id)}/snapshots/?source=blob_v2&blob_key=0`, undefined, signal);
+    if (!r.ok) throw new ApiError(t('Bloodstat answered with {status}.', { status: r.status }), r.status);
+    return r.text();
+  }
+
+  /** What only Bloodstat's own pages know, and not its API. Those want a cookie, which a phone gets with the key first.
+   *  With `fields` it is as if somebody had pressed a button there, and without them it only reads the page. */
+  async page(path: string, fields?: Record<string, string>, signal?: AbortSignal): Promise<string> {
+    const form = (of: Record<string, string>) => Object.entries(of).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+    if (this.key) await this.raw('POST', '/login?next=/health', form({ key: this.key }), signal);
+    const r = await this.raw(fields ? 'POST' : 'PUT', path, fields ? form(fields) : '', signal);
+    const text = await r.text();
+    if (r.ok) return text;
+    if (r.status === 401) this.onRefused('key');
+    if (r.status === 409) this.onRefused('tenant');
+    throw new ApiError(t('Bloodstat answered with {status}.', { status: r.status }), r.status);
+  }
+
+  /** A file that everybody may have. */
+  async file(path: string, signal?: AbortSignal): Promise<string> {
+    const r = await this.raw('GET', path, undefined, signal);
+    if (!r.ok) throw new ApiError(t('Bloodstat answered with {status}.', { status: r.status }), r.status);
+    return r.text();
+  }
+
+  private async raw(method: string, path: string, body?: string, signal?: AbortSignal): Promise<Response> {
+    const headers: Record<string, string> = {};
+    if (this.key) headers.Authorization = `Bearer ${this.key}`;
+    if (this.tenant !== undefined) headers['X-Bloodstat-Tenant'] = this.tenant ?? '';
+    if (body !== undefined) headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    try {
+      return await fetch(this.base + path, { method, headers, signal, body, credentials: this.key ? 'include' : 'same-origin' });
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      throw new ApiError(t("Bloodstat doesn't answer. Is it running, and are you online?"), 0);
+    }
+  }
 
   /** Answers a question in SQL. */
   async sql(sql: string, signal?: AbortSignal): Promise<Table> {
